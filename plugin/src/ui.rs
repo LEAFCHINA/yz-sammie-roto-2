@@ -10,6 +10,7 @@ use std::path::Path;
 #[cfg(any(windows, target_os = "macos"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(windows)]
 use crate::daemon;
 use crate::i18n::Lang;
 use crate::log;

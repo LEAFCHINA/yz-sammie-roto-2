@@ -535,27 +535,27 @@ pub fn decode_png_mask(path: &Path) -> Result<DecodedMask, String> {
             }
         }
         (png::ColorType::Grayscale, png::BitDepth::Sixteen) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(2)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<2>().0) {
                 *dst = f32::from(u16::from_be_bytes([px[0], px[1]])) / 65535.0;
             }
         }
         (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(2)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<2>().0) {
                 *dst = f32::from(px[0]) / 255.0;
             }
         }
         (png::ColorType::GrayscaleAlpha, png::BitDepth::Sixteen) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(4)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<4>().0) {
                 *dst = f32::from(u16::from_be_bytes([px[0], px[1]])) / 65535.0;
             }
         }
         (png::ColorType::Rgb, png::BitDepth::Eight) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(3)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<3>().0) {
                 *dst = f32::from(px[0].max(px[1]).max(px[2])) / 255.0;
             }
         }
         (png::ColorType::Rgb, png::BitDepth::Sixteen) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(6)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<6>().0) {
                 let r = u16::from_be_bytes([px[0], px[1]]);
                 let g = u16::from_be_bytes([px[2], px[3]]);
                 let b = u16::from_be_bytes([px[4], px[5]]);
@@ -563,12 +563,12 @@ pub fn decode_png_mask(path: &Path) -> Result<DecodedMask, String> {
             }
         }
         (png::ColorType::Rgba, png::BitDepth::Eight) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(4)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<4>().0) {
                 *dst = f32::from(px[0].max(px[1]).max(px[2])) / 255.0;
             }
         }
         (png::ColorType::Rgba, png::BitDepth::Sixteen) => {
-            for (dst, px) in alpha.iter_mut().zip(data.chunks_exact(8)) {
+            for (dst, px) in alpha.iter_mut().zip(data.as_chunks::<8>().0) {
                 let r = u16::from_be_bytes([px[0], px[1]]);
                 let g = u16::from_be_bytes([px[2], px[3]]);
                 let b = u16::from_be_bytes([px[4], px[5]]);
@@ -610,21 +610,31 @@ pub fn decode_png_rgb(path: &Path) -> Result<DecodedRgb, String> {
 
     match info.color_type {
         png::ColorType::Rgb => {
-            for (dst, px) in rgb.chunks_exact_mut(3).zip(data.chunks_exact(3)) {
+            for (dst, px) in rgb
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(data.as_chunks::<3>().0)
+            {
                 dst[0] = f32::from(px[0]) / 255.0;
                 dst[1] = f32::from(px[1]) / 255.0;
                 dst[2] = f32::from(px[2]) / 255.0;
             }
         }
         png::ColorType::Rgba => {
-            for (dst, px) in rgb.chunks_exact_mut(3).zip(data.chunks_exact(4)) {
+            for (dst, px) in rgb
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(data.as_chunks::<4>().0)
+            {
                 dst[0] = f32::from(px[0]) / 255.0;
                 dst[1] = f32::from(px[1]) / 255.0;
                 dst[2] = f32::from(px[2]) / 255.0;
             }
         }
         png::ColorType::Grayscale => {
-            for (dst, &v) in rgb.chunks_exact_mut(3).zip(data.iter()) {
+            for (dst, &v) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(data.iter()) {
                 let g = f32::from(v) / 255.0;
                 dst[0] = g;
                 dst[1] = g;
@@ -632,7 +642,12 @@ pub fn decode_png_rgb(path: &Path) -> Result<DecodedRgb, String> {
             }
         }
         png::ColorType::GrayscaleAlpha => {
-            for (dst, px) in rgb.chunks_exact_mut(3).zip(data.chunks_exact(2)) {
+            for (dst, px) in rgb
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(data.as_chunks::<2>().0)
+            {
                 let g = f32::from(px[0]) / 255.0;
                 dst[0] = g;
                 dst[1] = g;

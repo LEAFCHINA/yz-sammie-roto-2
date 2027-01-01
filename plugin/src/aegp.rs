@@ -230,7 +230,7 @@ pub fn decode_sequence_state(bytes: &[u8]) -> Option<SequenceState> {
 /// Decodes native-endian UTF-16 byte slice up to the first NUL (`0u16`) unit.
 pub fn decode_utf16_nul_bytes(raw: &[u8]) -> String {
     let mut units = Vec::with_capacity(raw.len() / 2);
-    for chunk in raw.chunks_exact(2) {
+    for chunk in raw.as_chunks::<2>().0 {
         let u = u16::from_ne_bytes([chunk[0], chunk[1]]);
         if u == 0 {
             break;
