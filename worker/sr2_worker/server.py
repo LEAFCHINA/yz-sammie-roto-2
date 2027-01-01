@@ -11,6 +11,7 @@ import mimetypes
 import os
 import secrets
 import signal
+import socketserver
 import subprocess
 import sys
 import threading
@@ -446,6 +447,13 @@ class _DaemonHTTPServer(ThreadingHTTPServer):
     def __init__(self, server_address: tuple[str, int], handler_cls: type[BaseHTTPRequestHandler], app: DaemonApp) -> None:
         self.app = app
         super().__init__(server_address, handler_cls)
+
+    def server_bind(self) -> None:
+        # Skip HTTPServer.server_bind()'s socket.getfqdn() call, which stalls on macOS reverse DNS.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 
 class _RequestHandler(BaseHTTPRequestHandler):

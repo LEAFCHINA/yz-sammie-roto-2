@@ -7,6 +7,7 @@ import http.server
 import io
 import json
 import os
+import socketserver
 import subprocess
 import sys
 import threading
@@ -128,7 +129,20 @@ def _spawn_daemon(
                 pass
         time.sleep(0.05)
     proc.kill()
-    raise AssertionError("daemon did not become ready in time")
+    try:
+        out, err = proc.communicate(timeout=3.0)
+    except subprocess.TimeoutExpired:
+        out, err = "", ""
+    log_path = data_dir / "daemon.log"
+    log_tail = ""
+    if log_path.is_file():
+        try:
+            log_tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+        except OSError:
+            pass
+    raise AssertionError(
+        f"daemon did not become ready in time\nstdout: {out}\nstderr: {err}\ndaemon.log:\n{log_tail}"
+    )
 
 
 def _stop_daemon(proc: subprocess.Popen[str], base_url: str, token: str) -> None:
@@ -291,7 +305,15 @@ def test_streaming_downloader_md5_and_cancel(tmp_path: Path) -> None:
             self.end_headers()
             self.wfile.write(payload)
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    class _FastThreadingHTTPServer(http.server.ThreadingHTTPServer):
+        def server_bind(self) -> None:
+            # Skip HTTPServer.server_bind()'s socket.getfqdn() call (stalls on macOS reverse DNS).
+            socketserver.TCPServer.server_bind(self)
+            host, port = self.server_address[:2]
+            self.server_name = str(host)
+            self.server_port = int(port)
+
+    srv = _FastThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
