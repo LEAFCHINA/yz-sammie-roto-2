@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YZ Sammie roto 2 — Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Ccircle cx='12' cy='12' r='6' fill='none' stroke='%23fff' stroke-width='2' stroke-dasharray='3 2'/%3E%3Ccircle cx='12' cy='12' r='2.2' fill='%2322c55e'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8" stroke-dasharray="3.2 2.4"></circle>
+              <circle cx="12" cy="12" r="2.6" fill="#22c55e" stroke="none"></circle>
+            </svg>
+          </div>
+          <span class="brand-name">YZ Sammie roto 2</span>
+          <span class="brand-ver">v0.1.0</span>
+        </div>
+
+        <span class="divider-v" aria-hidden="true"></span>
+
+        <div id="daemon-pill" class="status-pill" title="Daemon / GPU">
+          <span class="status-dot"></span>
+          <span id="daemon-pill-text">--</span>
+        </div>
+
+        <button id="session-pill" type="button" class="status-pill clickable" title="">
+          <span class="status-dot"></span>
+          <span id="session-pill-text">--</span>
+          <span id="session-pill-rev" class="session-pill-rev"></span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-apply-return" type="button" class="btn btn-sm btn-emerald" title="">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span data-i18n="applyReturnBtn">完成并返回 BAE</span>
+        </button>
+
+        <button id="btn-models" type="button" class="btn btn-sm">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+          <span data-i18n="modelsBtn">Models &amp; Licenses</span>
+          <span id="models-count-badge" class="count-badge">0/13</span>
+        </button>
+
+        <button id="btn-lang" type="button" class="btn btn-sm mono" title="">EN</button>
+
+        <button id="btn-refresh" type="button" class="btn btn-icon btn-sm" title="">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Runtime Not Installed Banner -->
+    <div id="runtime-banner" class="banner banner-warn hidden" role="alert">
+      <div class="banner-content">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <div class="banner-text">
+          <strong data-i18n="runtimeBannerTitle"></strong>
+          <span data-i18n="runtimeBannerDesc"></span>
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button id="btn-setup-runtime" type="button" class="btn btn-sm btn-warn" data-i18n="runtimeSetupBtn"></button>
+        <button id="btn-recheck-runtime" type="button" class="btn btn-sm" data-i18n="runtimeRecheckBtn"></button>
+      </div>
+    </div>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Center Viewport Column -->
+      <section class="viewport-col">
+        <div class="viewport-toolbar">
+          <div class="view-tabs" role="tablist" aria-label="View Modes">
+            <button type="button" class="view-tab active" data-view="seg_edit" data-i18n="viewOverlay"></button>
+            <button type="button" class="view-tab" data-view="source" data-i18n="viewSource"></button>
+            <button type="button" class="view-tab" data-view="seg_matte" data-i18n="viewMask"></button>
+            <button type="button" class="view-tab" data-view="seg_cutout" data-i18n="viewCutout"></button>
+            <button type="button" class="view-tab" data-view="matting_cutout" data-i18n="viewMatting"></button>
+            <button type="button" class="view-tab" data-view="matting_matte" data-i18n="viewMattingAlpha"></button>
+            <button type="button" class="view-tab" data-view="removal" data-i18n="viewRemoval"></button>
+          </div>
+
+          <div class="vp-controls-right">
+            <button id="btn-toggle-masks" type="button" class="vp-toggle active" data-i18n="toggleMasks"></button>
+            <button id="btn-toggle-outlines" type="button" class="vp-toggle active" data-i18n="toggleOutlines"></button>
+            <button id="btn-toggle-bg" type="button" class="vp-toggle" data-i18n="toggleBgPreview"></button>
+            <input id="input-bgcolor" type="color" class="bg-swatch-input" value="#00ff00" title="BG Color" />
+
+            <div class="zoom-group">
+              <button id="btn-zoom-out" type="button" class="btn btn-ghost btn-xs" title="-">−</button>
+              <span id="zoom-readout" class="zoom-readout" title="100%">100%</span>
+              <button id="btn-zoom-in" type="button" class="btn btn-ghost btn-xs" title="+">+</button>
+              <button id="btn-zoom-fit" type="button" class="btn btn-ghost btn-xs" data-i18n="zoomFit"></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="canvas-stage" class="canvas-stage">
+          <canvas id="viewport-canvas"></canvas>
+
+          <div id="frame-loading" class="frame-loading-badge hidden">
+            <span class="spinner"></span>
+            <span id="frame-loading-text">...</span>
+          </div>
+
+          <div id="stage-bg-decode-pill" class="stage-bg-decode-pill hidden" role="status" aria-live="polite">
+            <span class="spinner"></span>
+            <span id="stage-bg-decode-text"></span>
+            <div class="mini-progress-track">
+              <div id="stage-bg-decode-fill" class="mini-progress-fill" style="width:0%"></div>
+            </div>
+            <button id="btn-bg-decode-cancel" type="button" class="btn btn-xs btn-danger" data-i18n="jobCancelBtn"></button>
+          </div>
+
+          <div id="stage-loading-overlay" class="stage-loading-overlay hidden" role="status" aria-live="polite">
+            <div class="loading-card">
+              <div class="loading-spinner-lg" aria-hidden="true"></div>
+              <h2 data-i18n="loadingClipTitle"></h2>
+              <p id="loading-clip-file" class="loading-file mono"></p>
+              <div class="loading-progress-track">
+                <div id="loading-progress-fill" class="loading-progress-fill indeterminate" style="width:0%"></div>
+              </div>
+              <p id="loading-progress-meta" class="loading-meta mono"></p>
+              <button id="btn-loading-cancel" type="button" class="btn btn-sm btn-danger" data-i18n="jobCancelBtn"></button>
+            </div>
+          </div>
+
+          <div id="empty-stage" class="empty-stage hidden">
+            <div class="empty-card">
+              <div class="empty-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                  <path d="M10 9l5 3-5 3V9z"></path>
+                </svg>
+              </div>
+              <h2 data-i18n="emptyTitle"></h2>
+              <p id="empty-reason-text"></p>
+              <button id="btn-empty-browse" type="button" class="btn btn-primary">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span data-i18n="emptyBrowseBtn"></span>
+              </button>
+              <p class="empty-note" data-i18n="emptyManualHint"></p>
+            </div>
+          </div>
+
+          <div class="stage-hud-bottom">
+            <div class="hud-pill hud-coords" id="hud-coords">X: —  Y: —</div>
+            <div class="hud-pill hud-hint" data-i18n="cursorHint"></div>
+            <div class="hud-pill hud-point-legend">
+              <span class="dot-pos">+</span>
+              <span class="dot-neg">−</span>
+              <span id="hud-frame-info" class="mono">0×0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timeline Transport Bar -->
+        <div class="timeline">
+          <div id="scrubber-wrap" class="scrubber-wrap">
+            <div id="scrubber-track" class="scrubber-track">
+              <div id="scrubber-range" class="scrubber-range"></div>
+              <div id="scrubber-markers" class="scrubber-markers"></div>
+              <div id="scrubber-playhead" class="scrubber-playhead"></div>
+            </div>
+          </div>
+
+          <div class="transport-row">
+            <div class="transport-left">
+              <button id="btn-prev-frame" type="button" class="btn btn-icon btn-sm" title="">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                  <line x1="5" y1="19" x2="5" y2="5"></line>
+                </svg>
+              </button>
+              <button id="btn-play" type="button" class="btn btn-icon btn-sm btn-primary" title="">
+                <svg id="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <svg id="icon-pause" class="hidden" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                  <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                </svg>
+              </button>
+              <button id="btn-next-frame" type="button" class="btn btn-icon btn-sm" title="">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                  <line x1="19" y1="5" x2="19" y2="19"></line>
+                </svg>
+              </button>
+
+              <div class="frame-counter">
+                <input id="input-frame" type="number" class="frame-input" min="0" value="0" />
+                <span id="frame-total" class="frame-total">/ 0</span>
+              </div>
+              <span id="tl-fps" class="range-chip"></span>
+            </div>
+
+            <div class="transport-center">
+              <button id="btn-set-in" type="button" class="btn btn-xs" data-i18n="setInBtn"></button>
+              <span id="tl-range-label" class="range-chip">[0–0]</span>
+              <button id="btn-set-out" type="button" class="btn btn-xs" data-i18n="setOutBtn"></button>
+              <span id="tl-points-badge" class="points-badge">0 pts</span>
+            </div>
+
+            <div class="transport-right">
+              <button id="btn-undo-point" type="button" class="btn btn-sm">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 14 4 9 9 4"></polyline>
+                  <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+                </svg>
+                <span data-i18n="undoPoint"></span>
+              </button>
+
+              <div class="dropdown">
+                <button id="btn-clear-frame" type="button" class="btn btn-sm btn-danger" data-i18n="clearFrame"></button>
+                <button id="btn-clear-menu" type="button" class="btn btn-icon btn-sm" aria-label="More clear options">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+                <div id="clear-dropdown" class="dropdown-menu hidden">
+                  <button type="button" class="dropdown-item" data-clear-scope="frame" data-i18n="clearFrame"></button>
+                  <button type="button" class="dropdown-item" data-clear-scope="object" data-i18n="clearObject"></button>
+                  <button type="button" class="dropdown-item danger" data-clear-scope="all" data-i18n="clearAll"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector Panel -->
+      <aside class="inspector">
+        <nav class="inspector-tabs" role="tablist">
+          <button type="button" class="insp-tab active" data-tab="clip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+              <line x1="7" y1="4" x2="7" y2="20"></line>
+              <line x1="17" y1="4" x2="17" y2="20"></line>
+            </svg>
+            <span data-i18n="tabClip"></span>
+          </button>
+          <button type="button" class="insp-tab" data-tab="track">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="7"></circle>
+              <line x1="12" y1="2" x2="12" y2="5"></line>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+              <line x1="2" y1="12" x2="5" y2="12"></line>
+              <line x1="19" y1="12" x2="22" y2="12"></line>
+            </svg>
+            <span data-i18n="tabTrack"></span>
+          </button>
+          <button type="button" class="insp-tab" data-tab="matte">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+            </svg>
+            <span data-i18n="tabMatte"></span>
+          </button>
+          <button type="button" class="insp-tab" data-tab="remove">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"></path>
+            </svg>
+            <span data-i18n="tabRemove"></span>
+          </button>
+          <button type="button" class="insp-tab" data-tab="export">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span data-i18n="tabExport"></span>
+          </button>
+        </nav>
+
+        <!-- Pinned Objects 1-8 Bar -->
+        <div class="objects-bar">
+          <div class="objects-header">
+            <span class="section-label" data-i18n="objectsTitle"></span>
+            <div class="obj-actions">
+              <button id="btn-filter-obj" type="button" class="btn btn-xs" data-i18n="objectFilterAll"></button>
+              <button id="btn-rename-obj" type="button" class="btn btn-xs" data-i18n="renameBtn"></button>
+            </div>
+          </div>
+          <div id="object-chips" class="object-chips"></div>
+        </div>
+
+        <div class="inspector-body">
+          <!-- CLIP TAB -->
+          <div class="insp-pane" data-pane="clip">
+            <div id="clip-missing-alert" class="alert-inline hidden"></div>
+
+            <div class="card">
+              <div class="card-title">
+                <span data-i18n="clipSectionLayer"></span>
+                <span id="clip-status-tag" class="tag tag-missing">--</span>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipLayerName"></span>
+                  <span id="meta-layer" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipSessionId"></span>
+                  <span id="meta-session" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipPath"></span>
+                  <span id="meta-path" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipResolution"></span>
+                  <span id="meta-res" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipFps"></span>
+                  <span id="meta-fps" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipFrames"></span>
+                  <span id="meta-frames" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipTrimRange"></span>
+                  <span id="meta-trim" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipStartFrame"></span>
+                  <span id="meta-start-frame" class="kv-v">0</span>
+                </div>
+                <div class="kv-row" id="meta-project-row">
+                  <span class="kv-k" data-i18n="clipProject"></span>
+                  <span id="meta-project" class="kv-v">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipStorageLabel"></span>
+                  <span id="clip-storage-badge" class="tag tag-missing">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="kv-k" data-i18n="clipStorageDir"></span>
+                  <span id="meta-storage-dir" class="kv-v">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="clipSectionLoad"></div>
+              <button id="btn-browse-clip" type="button" class="btn btn-primary btn-full">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span data-i18n="browseClipBtn"></span>
+              </button>
+              <div class="input-row">
+                <input id="input-source-path" type="text" class="input mono" placeholder="" />
+                <button id="btn-load-clip" type="button" class="btn" data-i18n="loadClipBtn"></button>
+              </div>
+              <div class="field-row">
+                <label class="check">
+                  <input id="chk-use-trim" type="checkbox" checked />
+                  <span data-i18n="useLayerTrim"></span>
+                </label>
+                <label class="check">
+                  <input id="chk-force-reload" type="checkbox" />
+                  <span data-i18n="forceReload"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="clipSectionRange"></div>
+              <div class="grid-2">
+                <div class="field">
+                  <label class="field-label" for="input-in-point" data-i18n="inPointLabel"></label>
+                  <input id="input-in-point" type="number" class="input mono" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="input-out-point" data-i18n="outPointLabel"></label>
+                  <input id="input-out-point" type="number" class="input mono" min="0" value="0" />
+                </div>
+              </div>
+              <button id="btn-apply-range" type="button" class="btn btn-sm btn-full" data-i18n="applyRangeBtn"></button>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="clipSectionShortcuts"></div>
+              <div id="shortcut-grid" class="shortcut-grid"></div>
+            </div>
+          </div>
+
+          <!-- TRACK TAB -->
+          <div class="insp-pane hidden" data-pane="track">
+            <div class="card">
+              <div class="card-title">
+                <span data-i18n="trackModelLabel"></span>
+                <span id="track-model-badge" class="tag tag-open">Apache-2.0</span>
+              </div>
+              <select id="select-sam-model" class="select">
+                <option value="Base" data-i18n="samBase"></option>
+                <option value="Large" data-i18n="samLarge"></option>
+                <option value="Efficient" data-i18n="samEfficient"></option>
+                <option value="Anime" data-i18n="samAnime"></option>
+              </select>
+              <button id="btn-propagate" type="button" class="btn btn-primary btn-full">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span data-i18n="propagateFullBtn"></span>
+              </button>
+              <div class="grid-4">
+                <button id="btn-track-back" type="button" class="btn btn-xs" data-i18n="trackBackBtn"></button>
+                <button id="btn-step-back" type="button" class="btn btn-xs" data-i18n="stepBackBtn"></button>
+                <button id="btn-step-fwd" type="button" class="btn btn-xs" data-i18n="stepFwdBtn"></button>
+                <button id="btn-track-fwd" type="button" class="btn btn-xs" data-i18n="trackFwdBtn"></button>
+              </div>
+              <button id="btn-clear-tracking" type="button" class="btn btn-sm btn-danger btn-full" data-i18n="clearTrackingBtn"></button>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="dedupeSection"></div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="dedupeSensitivity"></span>
+                  <span id="val-dedupe-sens" class="field-value">1.0</span>
+                </div>
+                <input id="range-dedupe-sens" type="range" class="range" min="0.1" max="5.0" step="0.1" value="1.0" />
+              </div>
+              <div class="grid-2">
+                <button id="btn-dedupe" type="button" class="btn btn-sm" data-i18n="dedupeBtn"></button>
+                <button id="btn-dedupe-undo" type="button" class="btn btn-sm" data-i18n="dedupeUndoBtn"></button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="cleanupSection"></div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="cleanupHoles"></span>
+                  <span id="val-holes" class="field-value">0</span>
+                </div>
+                <input id="range-holes" type="range" class="range" min="0" max="100" step="1" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="cleanupDots"></span>
+                  <span id="val-dots" class="field-value">0</span>
+                </div>
+                <input id="range-dots" type="range" class="range" min="0" max="100" step="1" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="cleanupBorderFix"></span>
+                  <span id="val-border-fix" class="field-value">0</span>
+                </div>
+                <input id="range-border-fix" type="range" class="range" min="0" max="20" step="1" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="cleanupGrow"></span>
+                  <span id="val-grow" class="field-value">0</span>
+                </div>
+                <input id="range-grow" type="range" class="range" min="-20" max="20" step="1" value="0" />
+              </div>
+              <label class="check">
+                <input id="chk-antialias" type="checkbox" />
+                <span data-i18n="cleanupAntialias"></span>
+              </label>
+              <button id="btn-apply-cleanup" type="button" class="btn btn-sm btn-full" data-i18n="cleanupApplyBtn"></button>
+            </div>
+          </div>
+
+          <!-- MATTE TAB -->
+          <div class="insp-pane hidden" data-pane="matte">
+            <div class="card">
+              <div class="card-title">
+                <span data-i18n="matteModelLabel"></span>
+                <span id="matte-model-badge" class="tag tag-nc">NC</span>
+              </div>
+              <select id="select-matting-model" class="select">
+                <option value="MatAnyone2" data-i18n="matteMatAnyone2"></option>
+                <option value="MatAnyone" data-i18n="matteMatAnyone"></option>
+                <option value="VideoMaMa" data-i18n="matteVideoMaMa"></option>
+              </select>
+              <div class="grid-2">
+                <div class="field">
+                  <label class="field-label" for="select-matany-res" data-i18n="matteResLabel"></label>
+                  <select id="select-matany-res" class="select">
+                    <option value="480">480</option>
+                    <option value="720">720</option>
+                    <option value="1080" selected>1080</option>
+                    <option value="1440">1440</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="input-matany-overlap" data-i18n="matteOverlapLabel"></label>
+                  <input id="input-matany-overlap" type="number" class="input mono" min="0" max="16" value="2" />
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="matteChunkLabel"></span>
+                  <span id="val-matany-chunk" class="field-value">16</span>
+                </div>
+                <input id="range-matany-chunk" type="range" class="range" min="4" max="64" step="2" value="16" />
+              </div>
+              <label class="check">
+                <input id="chk-matany-combined" type="checkbox" />
+                <span data-i18n="matteCombinedLabel"></span>
+              </label>
+              <p class="card-hint" data-i18n="matteHint"></p>
+              <button id="btn-run-matting" type="button" class="btn btn-primary btn-full" data-i18n="runMattingBtn"></button>
+              <button id="btn-clear-matting" type="button" class="btn btn-sm btn-danger btn-full" data-i18n="clearMattingBtn"></button>
+            </div>
+
+            <div class="card">
+              <div class="card-title" data-i18n="matteCleanupSection"></div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="matteGrowLabel"></span>
+                  <span id="val-matany-grow" class="field-value">0</span>
+                </div>
+                <input id="range-matany-grow" type="range" class="range" min="-20" max="20" step="1" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="matteGammaLabel"></span>
+                  <span id="val-matany-gamma" class="field-value">1.00</span>
+                </div>
+                <input id="range-matany-gamma" type="range" class="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+              <button id="btn-apply-matte-cleanup" type="button" class="btn btn-sm btn-full" data-i18n="cleanupApplyBtn"></button>
+            </div>
+          </div>
+
+          <!-- REMOVE TAB -->
+          <div class="insp-pane hidden" data-pane="remove">
+            <div class="card">
+              <div class="card-title">
+                <span data-i18n="removalMethodLabel"></span>
+                <span id="removal-model-badge" class="tag tag-nc">NC</span>
+              </div>
+              <select id="select-removal-method" class="select">
+                <option value="MiniMax-Remover" data-i18n="removalMiniMax"></option>
+                <option value="ProPainterX" data-i18n="removalProPainterX"></option>
+              </select>
+
+              <div class="field">
+                <div class="field-label">
+                  <span data-i18n="removalGrowLabel"></span>
+                  <span id="val-inpaint-grow" class="field-value">5</span>
+                </div>
+                <input id="range-inpaint-grow" type="range" class="range" min="0" max="40" step="1" value="5" />
+              </div>
+
+              <div id="minimax-params">
+                <div class="field">
+                  <div class="field-label">
+                    <span data-i18n="minimaxStepsLabel"></span>
+                    <span id="val-minimax-steps" class="field-value">6</span>
+                  </div>
+                  <input id="range-minimax-steps" type="range" class="range" min="2" max="20" step="1" value="6" />
+                </div>
+                <div class="field" style="margin-top:6px">
+                  <label class="field-label" for="select-minimax-res" data-i18n="minimaxResLabel"></label>
+                  <select id="select-minimax-res" class="select">
+                    <option value="480" selected>480</option>
+                    <option value="576">576</option>
+                    <option value="720">720</option>
+                    <option value="1080">1080</option>
+                  </select>
+                </div>
+                <label class="check" style="margin-top:6px">
+                  <input id="chk-minimax-tiling" type="checkbox" />
+                  <span data-i18n="minimaxTilingLabel"></span>
+                </label>
+              </div>
+
+              <div id="propainterx-params" class="hidden">
+                <div class="field">
+                  <label class="field-label" for="select-propainterx-res" data-i18n="propainterxResLabel"></label>
+                  <select id="select-propainterx-res" class="select">
+                    <option value="480" selected>480</option>
+                    <option value="576">576</option>
+                    <option value="720">720</option>
+                    <option value="1080">1080</option>
+                  </select>
+                </div>
+              </div>
+
+              <p class="card-hint" data-i18n="removalHint"></p>
+              <button id="btn-run-removal" type="button" class="btn btn-primary btn-full" data-i18n="runRemovalBtn"></button>
+              <button id="btn-clear-removal" type="button" class="btn btn-sm btn-danger btn-full" data-i18n="clearRemovalBtn"></button>
+            </div>
+          </div>
+
+          <!-- EXPORT TAB -->
+          <div class="insp-pane hidden" data-pane="export">
+            <div id="export-direct-hint" class="alert-inline alert-teal" data-i18n="exportDirectHint"></div>
+            <div class="card">
+              <div class="card-title" data-i18n="tabExport"></div>
+              <div class="field">
+                <label class="field-label" for="select-export-type" data-i18n="exportTypeLabel"></label>
+                <select id="select-export-type" class="select">
+                  <option value="matting_matte" data-i18n="exportTypeMattingMatte"></option>
+                  <option value="matting_alpha" data-i18n="exportTypeMattingAlpha"></option>
+                  <option value="seg_matte" data-i18n="exportTypeSegMatte"></option>
+                  <option value="seg_alpha" data-i18n="exportTypeSegAlpha"></option>
+                  <option value="removal" data-i18n="exportTypeRemoval"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="select-export-format" data-i18n="exportFormatLabel"></label>
+                <select id="select-export-format" class="select">
+                  <option value="png_seq" data-i18n="exportFormatPng"></option>
+                  <option value="exr_seq" data-i18n="exportFormatExr"></option>
+                  <option value="prores4444" data-i18n="exportFormatProres"></option>
+                  <option value="mp4" data-i18n="exportFormatMp4"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="select-export-object" data-i18n="exportObjectLabel"></label>
+                <select id="select-export-object" class="select"></select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="input-export-prefix" data-i18n="exportPrefixLabel"></label>
+                <input id="input-export-prefix" type="text" class="input mono" placeholder="roto_matte" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="input-export-dir" data-i18n="exportDirLabel"></label>
+                <div class="input-row">
+                  <input id="input-export-dir" type="text" class="input mono" placeholder="" />
+                  <button id="btn-browse-export-dir" type="button" class="btn btn-sm" data-i18n="browseDirBtn"></button>
+                </div>
+              </div>
+              <button id="btn-export" type="button" class="btn btn-primary btn-full" data-i18n="exportBtn"></button>
+              <div id="export-last-result" class="alert-inline hidden" style="background:var(--teal-soft);border-color:rgba(20,184,166,0.4);color:#99f6e4;"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Global Async Job Progress Bar -->
+    <footer id="job-bar" class="job-bar hidden" role="status" aria-live="polite">
+      <div class="job-bar-top">
+        <div class="job-bar-info">
+          <span id="job-stage" class="job-stage">IDLE</span>
+          <span id="job-msg" class="job-msg"></span>
+        </div>
+        <div class="job-stats">
+          <span id="job-frames"></span>
+          <span id="job-bytes"></span>
+          <span id="job-speed"></span>
+          <span id="job-eta"></span>
+          <span id="job-pct">0%</span>
+          <button id="btn-job-cancel" type="button" class="btn btn-xs btn-danger" data-i18n="jobCancelBtn"></button>
+          <button id="btn-job-dismiss" type="button" class="btn btn-xs hidden" data-i18n="jobDismissBtn"></button>
+        </div>
+      </div>
+      <div class="job-track">
+        <div id="job-fill" class="job-fill" style="width:0%"></div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Sessions Switcher Popover -->
+  <div id="sessions-popover" class="sessions-popover hidden"></div>
+
+  <!-- Toasts -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Models & Licenses Modal -->
+  <div id="modal-models" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-models-title">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-models-title" class="modal-title" data-i18n="modelsModalTitle"></h3>
+          <p class="modal-subtitle" data-i18n="modelsModalSubtitle"></p>
+        </div>
+        <button id="btn-close-models" type="button" class="btn btn-icon btn-ghost" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="models-dir-bar">
+          <span class="kv-k" data-i18n="modelsStorageDir"></span>
+          <span id="models-dir-path" class="models-dir-path">—</span>
+          <button id="btn-copy-models-dir" type="button" class="btn btn-xs" data-i18n="copyBtn">Copy</button>
+        </div>
+        <div id="models-catalog-body"></div>
+        <div class="disclaimer-note" data-i18n="modelsDisclaimer"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-models-footer-close" type="button" class="btn" data-i18n="closeBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-Commercial License Consent Modal (403) -->
+  <div id="modal-nc" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-nc-title">
+    <div class="modal modal-warn">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-nc-title" class="modal-title" style="color:#fcd34d">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span data-i18n="ncModalTitle"></span>
+          </h3>
+        </div>
+        <button id="btn-nc-close" type="button" class="btn btn-icon btn-ghost" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;color:var(--text-secondary)" data-i18n="ncModalIntro"></p>
+        <div class="license-box">
+          <div class="kv-k" data-i18n="ncModalModels"></div>
+          <div id="nc-models-list" class="mono" style="color:var(--text-primary)"></div>
+          <div class="kv-k" style="margin-top:6px" data-i18n="ncModalLicenses"></div>
+          <div id="nc-licenses-list" style="display:flex;flex-direction:column;gap:4px"></div>
+        </div>
+        <div class="alert-inline" data-i18n="ncModalRestriction"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-nc-cancel" type="button" class="btn" data-i18n="cancelBtn"></button>
+        <button id="btn-nc-agree" type="button" class="btn btn-warn" data-i18n="ncAgreeBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Missing Model Download Modal (409) -->
+  <div id="modal-missing" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-missing-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-missing-title" class="modal-title" data-i18n="missingModalTitle"></h3>
+        </div>
+        <button id="btn-missing-close" type="button" class="btn btn-icon btn-ghost" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;color:var(--text-secondary)" data-i18n="missingModalIntro"></p>
+        <div id="missing-models-list" class="license-box"></div>
+        <div class="kv-list">
+          <div class="kv-row">
+            <span class="kv-k" data-i18n="missingModalSize"></span>
+            <span id="missing-total-size" class="kv-v">—</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k" data-i18n="missingModalDir"></span>
+            <span id="missing-models-dir" class="kv-v">—</span>
+          </div>
+        </div>
+        <p class="card-hint" data-i18n="missingModalNote"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-missing-cancel" type="button" class="btn" data-i18n="cancelBtn"></button>
+        <button id="btn-missing-download" type="button" class="btn btn-primary" data-i18n="missingModalDownloadBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

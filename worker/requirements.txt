@@ -1,0 +1,8 @@
+# Minimal standalone dependencies for running the YZ Sammie roto 2 HTTP daemon
+# outside Sammie-Roto-2's uv Python 3.12 virtual environment.
+# When launched from <runtime_dir>/.venv, these packages are already provided.
+numpy>=1.26,<3
+opencv-python-headless>=4.9
+Pillow>=10.0
+# Optional for ProRes 4444 / H.264 MP4 export and faster video decoding:
+# av>=12.0

@@ -1,0 +1,58 @@
+# Rust build outputs & native plug-in artifacts
+/plugin/target/
+**/target/
+*.aex
+*.dll
+*.dylib
+*.so
+*.pdb
+*.rsrc
+*.plugin/
+
+# Python virtual environments, caches, and runtime downloads
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.uv/
+
+# External runtime, sessions, and model weights (NEVER commit weights or upstream archives)
+/runtime/
+/models/
+/sessions/
+/checkpoints/
+/temp/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.onnx
+*.engine
+*.bin
+*.part
+*.zip
+*.tar.gz
+*.sha256
+
+# Local runtime state & logs
+config.json
+daemon.json
+daemon.lock
+session_state.json
+host_context.json
+sammie_settings.conf
+session_settings.conf
+*.log
+
+# Packaging & temporary work dirs
+/dist/
+/build/
+/.tmp/
+.DS_Store
+Thumbs.db

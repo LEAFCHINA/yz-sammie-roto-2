@@ -1,0 +1,131 @@
+name: Build macOS Plugin (arm64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "plugin/**"
+      - "worker/**"
+      - "scripts/**"
+      - ".github/workflows/build-macos.yml"
+      - "protocol.md"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (aarch64-apple-darwin)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plugin
+
+      - name: Rust clippy & unit tests (macOS)
+        run: |
+          cargo clippy --manifest-path plugin/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path plugin/Cargo.toml --lib
+
+      - name: Build, sign, leak-scan & package YZSammieRoto2.plugin
+        id: pkg
+        run: |
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("plugin/Cargo.toml","rb"))["package"]["version"])')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          chmod +x scripts/package_macos.sh scripts/install.sh
+          bash -n scripts/package_macos.sh scripts/install.sh
+          bash scripts/package_macos.sh "$VERSION"
+
+      - name: Download & test with BAE 0.2.17 macOS bae-aex-runner
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          set -euo pipefail
+          DMG="$RUNNER_TEMP/BAE-0.2.17-aarch64-macos.dmg"
+          MOUNT="$RUNNER_TEMP/bae-dmg"
+          mkdir -p "$MOUNT"
+          curl -fSL \
+            "https://github.com/FELIXDAD/BetterEffects/releases/download/v0.2.17/BAE-0.2.17-aarch64-macos.dmg" \
+            -o "$DMG"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          RUNNER="$(find "$MOUNT" -maxdepth 4 -name "bae-aex-runner" -type f | head -n 1)"
+          if [[ -z "$RUNNER" ]]; then
+            echo "ERROR: bae-aex-runner not found inside BAE-0.2.17-aarch64-macos.dmg" >&2
+            find "$MOUNT" -maxdepth 4 >&2
+            exit 1
+          fi
+          PLUGIN="$PWD/dist/YZ-Sammie-Roto-2-v${VERSION}-macos-arm64/YZSammieRoto2.plugin"
+
+          echo "=== bae-aex-runner describe (zh) ==="
+          DESC_ZH="$(YZ_SR2_LANG=zh "$RUNNER" describe "$PLUGIN")"
+          echo "$DESC_ZH"
+          echo "$DESC_ZH" | grep -q "YZ Sammie roto 2"
+          echo "$DESC_ZH" | grep -q "YZ_SammieRoto2"
+          echo "$DESC_ZH" | grep -q "YZ Tools"
+          echo "$DESC_ZH" | grep -q "帮助与模型"
+
+          echo "=== bae-aex-runner describe (en) ==="
+          DESC_EN="$(YZ_SR2_LANG=en "$RUNNER" describe "$PLUGIN")"
+          echo "$DESC_EN"
+          echo "$DESC_EN" | grep -q "Roto Studio"
+          echo "$DESC_EN" | grep -q "Output Mode"
+          echo "$DESC_EN" | grep -q "Help & Models"
+
+          echo "=== bae-aex-runner try --discover ==="
+          TRY_OUT="$("$RUNNER" try --discover "$PLUGIN")"
+          echo "$TRY_OUT"
+          echo "$TRY_OUT" | grep -iq "SmartFX.*true"
+          echo "$TRY_OUT" | grep -iq "16-bit.*true"
+          echo "$TRY_OUT" | grep -iq "32-bit.*true"
+          MISSING="$(echo "$TRY_OUT" | awk '/Functions BAE does not provide yet/{flag=1; next} flag && NF')"
+          if [[ -n "$MISSING" ]]; then
+            echo "ERROR: Unexpected missing BAE host functions:" >&2
+            echo "$MISSING" >&2
+            exit 1
+          fi
+
+      - name: Detach BAE DMG
+        if: always()
+        run: |
+          hdiutil detach "$RUNNER_TEMP/bae-dmg" || true
+
+      - name: Setup uv & test macOS Python daemon (POSIX flock/mock studio)
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "worker/requirements-macos.txt"
+
+      - name: Run worker pytest on macOS
+        run: |
+          set -euo pipefail
+          uv venv --python 3.12 worker/.venv
+          if [[ -f worker/requirements-macos.txt ]]; then
+            uv pip install --python worker/.venv/bin/python3 -r worker/requirements-macos.txt
+          fi
+          uv pip install --python worker/.venv/bin/python3 pytest
+          worker/.venv/bin/pytest -s -v worker/tests/
+
+      - name: Upload macOS release archive & SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: YZ-Sammie-Roto-2-macos-arm64
+          path: |
+            dist/YZ-Sammie-Roto-2-v*-macos-arm64.zip
+            dist/YZ-Sammie-Roto-2-v*-macos-arm64.zip.sha256
+          if-no-files-found: error
