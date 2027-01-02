@@ -16,6 +16,7 @@ pub mod ui;
 
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use after_effects_sys as ae;
 
@@ -34,7 +35,7 @@ pub(crate) const fn pack_ae_version(
 }
 
 // Must match plugin/build.rs, plugin/src/macos_pipl.rs, and protocol.md section 1 identically!
-pub const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 0, 3, 1); // 0x0000_8601
+pub const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 1, 3, 1); // 0x0000_8E01
 
 // PF_OutFlag_I_DO_DIALOG (0x20)
 // | PF_OutFlag_DISPLAY_ERROR_MESSAGE (0x100)
@@ -50,6 +51,33 @@ pub const OUT_FLAGS: ae::PF_OutFlags = 0x0200_0120 as ae::PF_OutFlags;
 pub const OUT_FLAGS2: ae::PF_OutFlags2 = 0x00A0_1400 as ae::PF_OutFlags2;
 
 const CHECKOUT_ID_INPUT: ae::A_long = 1;
+static MISSING_ENV_PROMPTED: AtomicBool = AtomicBool::new(false);
+
+const SUPPRESS_PROMPT_ENV_VARS: [&str; 4] = [
+    "CI",
+    "GITHUB_ACTIONS",
+    "YZ_SR2_NO_PROMPT",
+    "BAE_AEX_NO_PROMPT",
+];
+
+pub fn is_prompt_suppressed_by_env() -> bool {
+    SUPPRESS_PROMPT_ENV_VARS
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+}
+
+/// Returns `true` exactly once per process session (until reset by `Sync Results`)
+/// when the Python environment is missing and prompts are not suppressed.
+pub fn should_prompt_missing_env(
+    env_ready: bool,
+    env_suppressed: bool,
+    prompted: &AtomicBool,
+) -> bool {
+    if env_ready || env_suppressed {
+        return false;
+    }
+    !prompted.swap(true, Ordering::SeqCst)
+}
 
 fn write_return_msg(out_data: &mut ae::PF_OutData, msg: &str) {
     let bytes = msg.as_bytes();
@@ -100,6 +128,36 @@ unsafe fn render_into(
     let out_width = out_w.width.max(0) as u32;
     let out_height = out_w.height.max(0) as u32;
     if in_width == 0 || in_height == 0 || in_w.data.is_null() {
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+
+    if let daemon::PythonEnvStatus::Missing { worker_dir, reason } = daemon::probe_python_env() {
+        if should_prompt_missing_env(false, is_prompt_suppressed_by_env(), &MISSING_ENV_PROMPTED) {
+            log::log_line(&format!(
+                "missing python env on render (prompting once): {reason}"
+            ));
+            let lang = i18n::detect_language(in_data.pica_basicP);
+            if ui::show_missing_env_dialog(lang, worker_dir.is_some())
+                == ui::MissingEnvAction::OpenHelp
+            {
+                ui::show_help_dialog(lang);
+            }
+        }
+        unsafe {
+            compositor::copy_passthrough(
+                in_w.data.cast::<u8>(),
+                in_w.rowbytes as isize,
+                in_width,
+                in_height,
+                [in_w.origin_x, in_w.origin_y],
+                out_w.data.cast::<u8>(),
+                out_w.rowbytes as isize,
+                out_width,
+                out_height,
+                [out_w.origin_x, out_w.origin_y],
+                depth,
+            );
+        }
         return ae::PF_Err_NONE as ae::PF_Err;
     }
 
@@ -362,6 +420,18 @@ unsafe fn handle_open_studio(in_data: &ae::PF_InData, out_data: &mut ae::PF_OutD
         log::log_line(&format!("write host_context.json failed: {err}"));
     }
 
+    if let daemon::PythonEnvStatus::Missing { worker_dir, reason } = daemon::probe_python_env() {
+        log::log_line(&format!("open studio missing python env: {reason}"));
+        if is_prompt_suppressed_by_env() {
+            write_return_msg(out_data, &format!("YZ Sammie roto 2: {reason}"));
+        } else if ui::show_missing_env_dialog(lang, worker_dir.is_some())
+            == ui::MissingEnvAction::OpenHelp
+        {
+            ui::show_help_dialog(lang);
+        }
+        return;
+    }
+
     let mut abort_cb = || unsafe { check_abort(in_data) };
     match daemon::ensure_daemon(lang, true, &mut abort_cb) {
         Ok(d) => {
@@ -389,6 +459,7 @@ unsafe fn handle_open_studio(in_data: &ae::PF_InData, out_data: &mut ae::PF_OutD
 }
 
 unsafe fn handle_sync_results(in_data: &ae::PF_InData, out_data: &mut ae::PF_OutData) {
+    MISSING_ENV_PROMPTED.store(false, Ordering::SeqCst);
     session::invalidate_caches();
     let mut seq = unsafe { aegp::read_effective_sequence_state(in_data) };
     if seq.studio_opened_seq == 0 {
@@ -420,7 +491,11 @@ unsafe fn dispatch(
         c if c == ae::PF_Cmd_ABOUT as u32 => {
             write_return_msg(
                 out_data,
-                "YZ Sammie roto 2 v0.1.0 (YZ Tools)\rInteractive AI rotoscoping, matting & object removal.\rLicense: GPL-3.0 (based on Sammie-Roto-2 v2.5.1 & Samosa). Some model weights are non-commercial.",
+                concat!(
+                    "YZ Sammie roto 2 v",
+                    env!("CARGO_PKG_VERSION"),
+                    " (YZ Tools)\rInteractive AI rotoscoping, matting & object removal.\rLicense: GPL-3.0 (based on Sammie-Roto-2 v2.5.1 & Samosa). Some model weights are non-commercial."
+                ),
             );
             ae::PF_Err_NONE as ae::PF_Err
         }
@@ -515,5 +590,27 @@ pub unsafe extern "C" fn EffectMain(
             }
             ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_prompt_missing_env_fires_once_respects_guards_and_resets() {
+        let prompted = AtomicBool::new(false);
+        assert!(!should_prompt_missing_env(true, false, &prompted));
+        assert!(!should_prompt_missing_env(false, true, &prompted));
+        assert!(
+            !prompted.load(Ordering::SeqCst),
+            "guards must not consume prompt slot"
+        );
+
+        assert!(should_prompt_missing_env(false, false, &prompted));
+        assert!(!should_prompt_missing_env(false, false, &prompted));
+
+        prompted.store(false, Ordering::SeqCst);
+        assert!(should_prompt_missing_env(false, false, &prompted));
     }
 }

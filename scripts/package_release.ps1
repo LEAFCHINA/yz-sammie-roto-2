@@ -21,7 +21,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     if ($match.Success) {
         $Version = $match.Groups[1].Value
     } else {
-        $Version = "0.1.0"
+        $Version = "0.1.1"
     }
 }
 
@@ -131,9 +131,34 @@ if (Test-Path $DocsImagesSrc) {
     }
 }
 
+foreach ($bat in @("Install.bat", "Uninstall.bat")) {
+    $batSrc = Join-Path $RepoRoot $bat
+    if (-not (Test-Path -LiteralPath $batSrc)) {
+        throw "Refusing to package: missing root launcher '$batSrc'"
+    }
+    $batBytes = [System.IO.File]::ReadAllBytes($batSrc)
+    $batText = [System.Text.Encoding]::UTF8.GetString($batBytes)
+    if ($batText -notmatch "chcp 65001") {
+        throw "Refusing to package: '$bat' must contain 'chcp 65001'"
+    }
+    # Require CRLF line endings for Windows .bat files (no bare LF).
+    if ($batText -match "(?<!\r)\n") {
+        $batText = ($batText -replace "\r?\n", "`r`n")
+        [System.IO.File]::WriteAllText((Join-Path $Stage $bat), $batText, (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        Copy-Item -LiteralPath $batSrc -Destination (Join-Path $Stage $bat) -Force
+    }
+}
+
 $ScriptsDst = Join-Path $Stage "scripts"
 New-Item -ItemType Directory -Force -Path $ScriptsDst | Out-Null
-Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts\install.ps1") -Destination (Join-Path $ScriptsDst "install.ps1") -Force
+foreach ($psName in @("install.ps1", "uninstall.ps1")) {
+    $psSrc = Join-Path $RepoRoot "scripts\$psName"
+    if (-not (Test-Path -LiteralPath $psSrc)) {
+        throw "Refusing to package: missing script '$psSrc'"
+    }
+    Copy-Item -LiteralPath $psSrc -Destination (Join-Path $ScriptsDst $psName) -Force
+}
 
 # Copy worker source without venvs, build/dist/runtime/models/sessions, caches, weights, or logs.
 $SkipDirNames = @(".venv", "target", "dist", "build", "runtime", "models", "sessions", "__pycache__", ".pytest_cache")
@@ -168,7 +193,7 @@ if (Test-Path $WorkerSrc) {
 }
 
 # Stage hygiene & text leak scan.
-$TextExts = @(".md", ".ps1", ".sh", ".py", ".pyw", ".js", ".mjs", ".css", ".html", ".json", ".toml", ".txt", ".yml", ".yaml")
+$TextExts = @(".md", ".bat", ".command", ".ps1", ".sh", ".py", ".pyw", ".js", ".mjs", ".css", ".html", ".json", ".toml", ".txt", ".yml", ".yaml")
 $TextForbidden = @()
 if ($env:USERNAME -and $env:USERNAME.Length -ge 3 -and $env:USERNAME.ToLowerInvariant() -notin @("user", "runner", "admin", "root")) {
     $TextForbidden += $env:USERNAME

@@ -10,12 +10,61 @@ use std::path::Path;
 #[cfg(any(windows, target_os = "macos"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(windows)]
-use crate::daemon;
+use crate::daemon::{self, PythonEnvStatus};
 use crate::i18n::Lang;
 use crate::log;
 
-pub const VERSION_STR: &str = "0.1.0";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingEnvAction {
+    OpenHelp,
+    Close,
+}
+
+fn installer_entry_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Install.command"
+    } else {
+        "Install.bat"
+    }
+}
+
+pub fn format_python_env_line(status: &PythonEnvStatus, lang: Lang) -> String {
+    let installer = installer_entry_name();
+    match (status, lang) {
+        (PythonEnvStatus::Ready { python_exe, .. }, Lang::ZhCn) => {
+            format!("Python 环境：已就绪 ({})", python_exe.display())
+        }
+        (PythonEnvStatus::Ready { python_exe, .. }, Lang::En) => {
+            format!("Python Env: Ready ({})", python_exe.display())
+        }
+        (PythonEnvStatus::Missing { .. }, Lang::ZhCn) => {
+            format!("Python 环境：未安装（请运行 {installer}）")
+        }
+        (PythonEnvStatus::Missing { .. }, Lang::En) => {
+            format!("Python Env: Not installed (run {installer})")
+        }
+    }
+}
+
+fn missing_env_body(lang: Lang, has_worker: bool) -> String {
+    let installer = installer_entry_name();
+    match (lang, has_worker) {
+        (Lang::ZhCn, true) => format!(
+            "检测到工作台脚本已存在，但隔离的 Python 3.12 运行环境尚未安装。\r\n\r\n请先关闭 BAE，然后双击发布包中的 {installer} 完成一键安装。\r\n安装使用独立隔离环境，不会修改系统全局 Python，也不会预下载大模型权重。"
+        ),
+        (Lang::ZhCn, false) => format!(
+            "尚未检测到工作台脚本和隔离的 Python 3.12 运行环境（可能仅手动复制了插件文件）。\r\n\r\n请先关闭 BAE，然后双击发布包中的 {installer} 完成一键安装。\r\n安装使用独立隔离环境，不会修改系统全局 Python，也不会预下载大模型权重。"
+        ),
+        (Lang::En, true) => format!(
+            "Worker scripts were found, but the isolated Python 3.12 runtime is not installed yet.\r\n\r\nClose BAE, then double-click {installer} from the release package to complete setup.\r\nThis uses an isolated environment -- it never modifies system Python or pre-downloads model weights."
+        ),
+        (Lang::En, false) => format!(
+            "Worker scripts and the isolated Python 3.12 runtime were not found (only the plug-in binary may have been copied).\r\n\r\nClose BAE, then double-click {installer} from the release package to complete setup.\r\nThis uses an isolated environment -- it never modifies system Python or pre-downloads model weights."
+        ),
+    }
+}
+
+pub const VERSION_STR: &str = env!("CARGO_PKG_VERSION");
 pub const SAMMIE_VERSION_STR: &str = "2.5.1";
 pub const REPO_URL: &str = "https://github.com/LEAFCHINA/yz-sammie-roto-2";
 pub const UPSTREAM_SAMMIE_URL: &str = "https://github.com/Zarxrax/Sammie-Roto-2";
@@ -308,12 +357,14 @@ mod win {
 
     const SS_LEFT: u32 = 0x0000_0000;
     const SS_NOPREFIX: u32 = 0x0000_0080;
+    const SS_PATHELLIPSIS: u32 = 0x0000_8000;
     const PBS_SMOOTH: u32 = 0x01;
     const VK_ESCAPE: usize = 0x1B;
 
     const WM_APP_UPDATE: u32 = WM_APP + 1;
     const WM_APP_CLOSE: u32 = WM_APP + 2;
     const TIMER_AUTO_CLOSE: usize = 9101;
+    const TIMER_WATCHDOG: usize = 9102;
 
     const ID_CANCEL: isize = 1001;
     const ID_OPEN_STUDIO: isize = 2001;
@@ -968,6 +1019,7 @@ mod win {
             },
         };
         let models_status = build_models_status_text(&models_dir, lang);
+        let env_line = format_python_env_line(&daemon::probe_python_env(), lang);
         let info_text = build_info_text(&models_dir, &sessions_dir, &runtime_dir, lang);
 
         unsafe {
@@ -975,7 +1027,7 @@ mod win {
             register_help_class(hinst);
             let dpi = system_dpi();
             let cw = scale(740, dpi);
-            let ch = scale(600, dpi);
+            let ch = scale(628, dpi);
             let (x, y) = center_rect(cw, ch);
             let cls = wide("YZSammieRoto2HelpWnd");
             let title = match lang {
@@ -1001,7 +1053,7 @@ mod win {
             }
             let dpi = window_dpi(hwnd);
             let cw = scale(740, dpi);
-            let ch = scale(600, dpi);
+            let ch = scale(628, dpi);
             let (x, y) = center_rect(cw, ch);
             SetWindowPos(
                 hwnd,
@@ -1077,13 +1129,25 @@ mod win {
                 "STATIC",
                 &status_summary,
                 SS_LEFT | SS_NOPREFIX,
-                (pad, cur_y, inner_w, scale(28, dpi)),
+                (pad, cur_y, inner_w, scale(24, dpi)),
                 hwnd,
                 0,
                 hinst,
             );
             set_font(status_lbl, font_normal);
-            cur_y += scale(32, dpi);
+            cur_y += scale(24, dpi);
+
+            let env_lbl = create_child(
+                "STATIC",
+                &env_line,
+                SS_LEFT | SS_NOPREFIX | SS_PATHELLIPSIS,
+                (pad, cur_y, inner_w - scale(4, dpi), scale(22, dpi)),
+                hwnd,
+                0,
+                hinst,
+            );
+            set_font(env_lbl, font_normal);
+            cur_y += scale(28, dpi);
 
             let dir_hdr_txt = match lang {
                 Lang::ZhCn => "模型目录（models/）：",
@@ -1536,11 +1600,251 @@ mod win {
             drop(st);
         }
     }
+
+    // ------------------------------------------------------------------
+    // Modal Missing Python Environment Guidance Dialog (watchdog-safe)
+    // ------------------------------------------------------------------
+
+    struct MissingEnvState {
+        action: MissingEnvAction,
+        font_normal: HFONT,
+        font_bold: HFONT,
+    }
+
+    unsafe extern "system" fn missing_env_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        unsafe {
+            let st_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut MissingEnvState;
+            match msg {
+                WM_COMMAND => {
+                    let id = (wparam & 0xFFFF) as isize;
+                    if let Some(st) = st_ptr.as_mut() {
+                        match id {
+                            ID_OPEN_DIR => {
+                                st.action = MissingEnvAction::OpenHelp;
+                                DestroyWindow(hwnd);
+                            }
+                            ID_CLOSE => {
+                                st.action = MissingEnvAction::Close;
+                                DestroyWindow(hwnd);
+                            }
+                            _ => {}
+                        }
+                    }
+                    0
+                }
+                WM_CLOSE => {
+                    if let Some(st) = st_ptr.as_mut() {
+                        st.action = MissingEnvAction::Close;
+                    }
+                    DestroyWindow(hwnd);
+                    0
+                }
+                WM_TIMER if wparam == TIMER_WATCHDOG => {
+                    // Keep BAE's 30 s idle-CPU watchdog satisfied while waiting for user input.
+                    daemon::busy_pulse(6);
+                    0
+                }
+                WM_TIMER if wparam == TIMER_AUTO_CLOSE => {
+                    if let Some(st) = st_ptr.as_mut() {
+                        st.action = MissingEnvAction::Close;
+                    }
+                    DestroyWindow(hwnd);
+                    0
+                }
+                WM_DESTROY => {
+                    if let Some(st) = st_ptr.as_ref() {
+                        for f in [st.font_normal, st.font_bold] {
+                            if !f.is_null() {
+                                DeleteObject(f as HGDIOBJ);
+                            }
+                        }
+                    }
+                    PostQuitMessage(0);
+                    0
+                }
+                _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
+        }
+    }
+
+    fn register_missing_env_class(hinst: HINSTANCE) {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let cls = wide("YZSammieRoto2MissingEnvWnd");
+            unsafe {
+                let wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    style: 0,
+                    lpfnWndProc: Some(missing_env_wnd_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinst,
+                    hIcon: ptr::null_mut(),
+                    hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW),
+                    hbrBackground: (COLOR_BTNFACE + 1) as HBRUSH,
+                    lpszMenuName: ptr::null(),
+                    lpszClassName: cls.as_ptr(),
+                    hIconSm: ptr::null_mut(),
+                };
+                RegisterClassExW(&wc);
+            }
+        });
+    }
+
+    pub fn show_missing_env_dialog_with_timeout(
+        lang: Lang,
+        has_worker: bool,
+        auto_close_ms: Option<u64>,
+    ) -> MissingEnvAction {
+        let heading_txt = match lang {
+            Lang::ZhCn => "尚未安装插件所需的 Python 运行环境",
+            Lang::En => "Python Runtime Not Installed",
+        };
+        let body_txt = missing_env_body(lang, has_worker);
+
+        unsafe {
+            let hinst = GetModuleHandleW(ptr::null());
+            register_missing_env_class(hinst);
+            let dpi = system_dpi();
+            let cw = scale(560, dpi);
+            let ch = scale(214, dpi);
+            let (x, y) = center_rect(cw, ch);
+            let cls = wide("YZSammieRoto2MissingEnvWnd");
+            let title = match lang {
+                Lang::ZhCn => wide("YZ Sammie roto 2 — 需要安装运行环境"),
+                Lang::En => wide("YZ Sammie roto 2 — Python Runtime Required"),
+            };
+            let hwnd = CreateWindowExW(
+                WS_EX_TOPMOST,
+                cls.as_ptr(),
+                title.as_ptr(),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                x,
+                y,
+                cw + scale(16, dpi),
+                ch + scale(39, dpi),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                hinst,
+                ptr::null(),
+            );
+            if hwnd.is_null() {
+                return MissingEnvAction::Close;
+            }
+            let dpi = window_dpi(hwnd);
+            let cw = scale(560, dpi);
+            let ch = scale(214, dpi);
+            let (x, y) = center_rect(cw, ch);
+            SetWindowPos(
+                hwnd,
+                ptr::null_mut(),
+                x,
+                y,
+                cw + scale(16, dpi),
+                ch + scale(39, dpi),
+                0,
+            );
+
+            let font_normal = make_font(lang, dpi, 9, false);
+            let font_bold = make_font(lang, dpi, 10, true);
+            let pad = scale(20, dpi);
+            let inner_w = cw - pad * 2;
+
+            let head = create_child(
+                "STATIC",
+                heading_txt,
+                SS_LEFT | SS_NOPREFIX,
+                (pad, scale(16, dpi), inner_w, scale(24, dpi)),
+                hwnd,
+                0,
+                hinst,
+            );
+            set_font(head, font_bold);
+
+            let body = create_child(
+                "STATIC",
+                &body_txt,
+                SS_LEFT | SS_NOPREFIX,
+                (pad, scale(48, dpi), inner_w, scale(104, dpi)),
+                hwnd,
+                0,
+                hinst,
+            );
+            set_font(body, font_normal);
+
+            // Button text escapes `&&` (no SS_NOPREFIX) so Win32 renders crisp `&` with no underline.
+            let (help_lbl, close_lbl) = match lang {
+                Lang::ZhCn => ("打开帮助与模型", "关闭"),
+                Lang::En => ("Open Help && Models", "Close"),
+            };
+            let btn_h = scale(32, dpi);
+            let btn_y = ch - btn_h - scale(16, dpi);
+            let close_w = scale(96, dpi);
+            let help_w = scale(162, dpi);
+            let gap = scale(10, dpi);
+
+            let b_help = create_child(
+                "BUTTON",
+                help_lbl,
+                BS_PUSHBUTTON as u32 | WS_TABSTOP,
+                (cw - pad - close_w - gap - help_w, btn_y, help_w, btn_h),
+                hwnd,
+                ID_OPEN_DIR,
+                hinst,
+            );
+            let b_close = create_child(
+                "BUTTON",
+                close_lbl,
+                BS_DEFPUSHBUTTON as u32 | WS_TABSTOP,
+                (cw - pad - close_w, btn_y, close_w, btn_h),
+                hwnd,
+                ID_CLOSE,
+                hinst,
+            );
+            set_font(b_help, font_normal);
+            set_font(b_close, font_normal);
+
+            let mut st = Box::new(MissingEnvState {
+                action: MissingEnvAction::Close,
+                font_normal,
+                font_bold,
+            });
+            SetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA,
+                std::ptr::from_mut(st.as_mut()) as isize,
+            );
+            ShowWindow(hwnd, SW_SHOW);
+            UpdateWindow(hwnd);
+            SetTimer(hwnd, TIMER_WATCHDOG, 500, None);
+            if let Some(ms) = auto_close_ms {
+                SetTimer(hwnd, TIMER_AUTO_CLOSE, ms as u32, None);
+            }
+
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                if msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE {
+                    st.action = MissingEnvAction::Close;
+                    DestroyWindow(hwnd);
+                    continue;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            st.action
+        }
+    }
 }
 
 #[cfg(windows)]
 pub use win::{
-    StartupProgressWindow, show_help_dialog_with_timeout, show_setup_notice_dialog_with_timeout,
+    StartupProgressWindow, show_help_dialog_with_timeout, show_missing_env_dialog_with_timeout,
+    show_setup_notice_dialog_with_timeout,
 };
 
 #[cfg(target_os = "macos")]
@@ -1613,6 +1917,7 @@ mod mac {
         let models_dir = log::resolve_models_dir();
         let sessions_dir = log::resolve_sessions_dir();
         let runtime_dir = log::resolve_runtime_dir();
+        let env_line = format_python_env_line(&daemon::probe_python_env(), lang);
         let status = build_models_status_text(&models_dir, lang).replace("\r\n", "\n");
         let info =
             build_info_text(&models_dir, &sessions_dir, &runtime_dir, lang).replace("\r\n", "\n");
@@ -1620,7 +1925,7 @@ mod mac {
             Lang::ZhCn => format!("YZ Sammie roto 2 v{VERSION_STR} -- 帮助与模型"),
             Lang::En => format!("YZ Sammie roto 2 v{VERSION_STR} -- Help & Models"),
         };
-        let body = format!("{status}\n{info}");
+        let body = format!("{env_line}\n\n{status}\n{info}");
         let (b_open, b_copy, b_close) = match lang {
             Lang::ZhCn => ("打开模型目录", "复制信息", "关闭"),
             Lang::En => ("Open Models", "Copy Info", "Close"),
@@ -1665,6 +1970,71 @@ mod mac {
         );
         let _ = run_osascript(&script);
     }
+
+    pub fn show_missing_env_dialog(lang: Lang, has_worker: bool) -> MissingEnvAction {
+        use std::io::Read;
+        use std::time::{Duration, Instant};
+
+        let title = match lang {
+            Lang::ZhCn => "YZ Sammie roto 2 -- 需要安装运行环境",
+            Lang::En => "YZ Sammie roto 2 -- Python Runtime Required",
+        };
+        let body = missing_env_body(lang, has_worker).replace("\r\n", "\n");
+        let (b_help, b_close) = match lang {
+            Lang::ZhCn => ("打开帮助与模型", "关闭"),
+            Lang::En => ("Open Help & Models", "Close"),
+        };
+        let script = format!(
+            "display dialog {} with title {} buttons {{{}, {}}} default button {} cancel button {}\n",
+            applescript_quote(&body),
+            applescript_quote(title),
+            applescript_quote(b_help),
+            applescript_quote(b_close),
+            applescript_quote(b_close),
+            applescript_quote(b_close),
+        );
+        let Ok(mut child) = Command::new("osascript")
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return MissingEnvAction::Close;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(script.as_bytes());
+        }
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        return MissingEnvAction::Close;
+                    }
+                    let mut out = String::new();
+                    if let Some(mut stdout) = child.stdout.take() {
+                        let _ = stdout.read_to_string(&mut out);
+                    }
+                    return if out.contains(b_help) {
+                        MissingEnvAction::OpenHelp
+                    } else {
+                        MissingEnvAction::Close
+                    };
+                }
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return MissingEnvAction::Close;
+                    }
+                    daemon::busy_pulse(6);
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+                Err(_) => return MissingEnvAction::Close,
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1677,6 +2047,22 @@ pub fn show_help_dialog(lang: Lang) {
     mac::show_help_dialog(lang);
     #[cfg(not(any(windows, target_os = "macos")))]
     let _ = lang;
+}
+
+pub fn show_missing_env_dialog(lang: Lang, has_worker: bool) -> MissingEnvAction {
+    #[cfg(windows)]
+    {
+        win::show_missing_env_dialog_with_timeout(lang, has_worker, None)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        mac::show_missing_env_dialog(lang, has_worker)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (lang, has_worker);
+        MissingEnvAction::Close
+    }
 }
 
 pub fn show_setup_notice_dialog(lang: Lang, reason: &str) {
@@ -1740,5 +2126,26 @@ mod tests {
                 "misaligned status columns: {status_cols:?}"
             );
         }
+    }
+
+    #[test]
+    fn format_python_env_line_covers_ready_and_missing_bilingual() {
+        let ready = PythonEnvStatus::Ready {
+            python_exe: Path::new("env/python").to_path_buf(),
+            worker_dir: Path::new("worker").to_path_buf(),
+        };
+        let missing = PythonEnvStatus::Missing {
+            worker_dir: None,
+            reason: "missing".into(),
+        };
+        let r_zh = format_python_env_line(&ready, Lang::ZhCn);
+        let r_en = format_python_env_line(&ready, Lang::En);
+        let m_zh = format_python_env_line(&missing, Lang::ZhCn);
+        let m_en = format_python_env_line(&missing, Lang::En);
+        let installer = installer_entry_name();
+        assert!(r_zh.starts_with("Python 环境：已就绪 ("));
+        assert!(r_en.starts_with("Python Env: Ready ("));
+        assert!(m_zh.contains("Python 环境：未安装") && m_zh.contains(installer));
+        assert!(m_en.contains("Python Env: Not installed") && m_en.contains(installer));
     }
 }

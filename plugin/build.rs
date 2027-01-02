@@ -14,8 +14,8 @@ mod win_pipl {
         (major << 19) | (minor << 15) | (bug << 11) | (stage << 9) | build
     }
 
-    // Version 0.1.0 Release build 1 = 0x0000_8601 (34305).
-    const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 0, 3, 1);
+    // Version 0.1.1 Release build 1 = 0x0000_8E01 (36353).
+    const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 1, 3, 1);
     const SPEC_MAJOR: u16 = 13;
     const SPEC_MINOR: u16 = 29;
 
@@ -107,8 +107,8 @@ mod win_pipl {
             r#"16000 PiPL "{pipl_rc}"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,1
-PRODUCTVERSION 0,1,0,1
+FILEVERSION 0,1,1,1
+PRODUCTVERSION 0,1,1,1
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -121,12 +121,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "YZ Tools"
             VALUE "FileDescription", "YZ Sammie roto 2 effect plug-in for BAE and compatible hosts"
-            VALUE "FileVersion", "0.1.0.1"
+            VALUE "FileVersion", "0.1.1.1"
             VALUE "InternalName", "YZ_SammieRoto2"
             VALUE "LegalCopyright", "GPL-3.0 (plug-in); BYO model weights carry upstream licenses (some non-commercial)"
             VALUE "OriginalFilename", "YZSammieRoto2.aex"
             VALUE "ProductName", "YZ Sammie roto 2"
-            VALUE "ProductVersion", "0.1.0.1"
+            VALUE "ProductVersion", "0.1.1.1"
         END
     END
     BLOCK "VarFileInfo"

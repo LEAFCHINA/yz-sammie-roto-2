@@ -42,13 +42,39 @@ jobs:
           cargo clippy --manifest-path plugin/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path plugin/Cargo.toml --lib
 
+      - name: Validate shell scripts, LF line endings & executable modes
+        run: |
+          set -euo pipefail
+          chmod 0755 Install.command Uninstall.command scripts/install.sh scripts/uninstall.sh scripts/package_macos.sh
+          bash -n Install.command Uninstall.command scripts/install.sh scripts/uninstall.sh scripts/package_macos.sh
+          python3 - <<'PY'
+          import stat
+          from pathlib import Path
+
+          lf_files = [
+              "Install.command",
+              "Uninstall.command",
+              "scripts/install.sh",
+              "scripts/uninstall.sh",
+              "scripts/package_macos.sh",
+              ".github/workflows/build-macos.yml",
+          ]
+          for rel in lf_files:
+              p = Path(rel)
+              if b"\r" in p.read_bytes():
+                  raise SystemExit(f"ERROR: CR byte found in {rel}")
+              if rel.endswith((".sh", ".command")):
+                  mode = stat.S_IMODE(p.stat().st_mode)
+                  if (mode & 0o111) != 0o111:
+                      raise SystemExit(f"ERROR: {rel} not executable ({oct(mode)})")
+          print("All shell/command/workflow files passed syntax, LF (CR=0), and 0755 checks.")
+          PY
+
       - name: Build, sign, leak-scan & package YZSammieRoto2.plugin
         id: pkg
         run: |
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("plugin/Cargo.toml","rb"))["package"]["version"])')"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          chmod +x scripts/package_macos.sh scripts/install.sh
-          bash -n scripts/package_macos.sh scripts/install.sh
           bash scripts/package_macos.sh "$VERSION"
 
       - name: Download & test with BAE 0.2.17 macOS bae-aex-runner
@@ -72,7 +98,7 @@ jobs:
           PLUGIN="$PWD/dist/YZ-Sammie-Roto-2-v${VERSION}-macos-arm64/YZSammieRoto2.plugin"
 
           echo "=== bae-aex-runner describe (zh) ==="
-          DESC_ZH="$(YZ_SR2_LANG=zh "$RUNNER" describe "$PLUGIN")"
+          DESC_ZH="$(YZ_SR2_NO_PROMPT=1 YZ_SR2_LANG=zh "$RUNNER" describe "$PLUGIN")"
           echo "$DESC_ZH"
           echo "$DESC_ZH" | grep -q "YZ Sammie roto 2"
           echo "$DESC_ZH" | grep -q "YZ_SammieRoto2"
@@ -80,14 +106,14 @@ jobs:
           echo "$DESC_ZH" | grep -q "帮助与模型"
 
           echo "=== bae-aex-runner describe (en) ==="
-          DESC_EN="$(YZ_SR2_LANG=en "$RUNNER" describe "$PLUGIN")"
+          DESC_EN="$(YZ_SR2_NO_PROMPT=1 YZ_SR2_LANG=en "$RUNNER" describe "$PLUGIN")"
           echo "$DESC_EN"
           echo "$DESC_EN" | grep -q "Roto Studio"
           echo "$DESC_EN" | grep -q "Output Mode"
           echo "$DESC_EN" | grep -q "Help & Models"
 
           echo "=== bae-aex-runner try --discover ==="
-          TRY_OUT="$("$RUNNER" try --discover "$PLUGIN")"
+          TRY_OUT="$(YZ_SR2_NO_PROMPT=1 "$RUNNER" try --discover "$PLUGIN")"
           echo "$TRY_OUT"
           echo "$TRY_OUT" | grep -iq "SmartFX.*true"
           echo "$TRY_OUT" | grep -iq "16-bit.*true"
@@ -98,6 +124,12 @@ jobs:
             echo "$MISSING" >&2
             exit 1
           fi
+
+          echo "=== bae-aex-runner try --frames (missing-env CI no-hang check) ==="
+          EMPTY_DATA="$RUNNER_TEMP/sr2_empty_data"
+          mkdir -p "$EMPTY_DATA"
+          YZ_SR2_NO_PROMPT=1 YZ_SR2_DATA_DIR="$EMPTY_DATA" "$RUNNER" try --frames 1280x720x5 "$PLUGIN"
+          rm -rf "$EMPTY_DATA"
 
       - name: Detach BAE DMG
         if: always()
@@ -120,6 +152,46 @@ jobs:
           fi
           uv pip install --python worker/.venv/bin/python3 pytest
           worker/.venv/bin/pytest -s -v worker/tests/
+
+      - name: Smoke test managed install, source deletion & safe uninstall (macOS)
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          set -euo pipefail
+          EXTRACT="$RUNNER_TEMP/sr2_e2e_extract"
+          PLUGINS="$RUNNER_TEMP/sr2_e2e_plugins"
+          DATA="$RUNNER_TEMP/sr2_e2e_data"
+          rm -rf "$EXTRACT" "$PLUGINS" "$DATA"
+          mkdir -p "$EXTRACT" "$PLUGINS/SammieRoto2/SammieRoto2.plugin" "$DATA/models" "$DATA/worker/.venv" "$DATA/runtime/Sammie-Roto-2"
+          ditto -x -k "dist/YZ-Sammie-Roto-2-v${VERSION}-macos-arm64.zip" "$EXTRACT"
+          PKG="$EXTRACT/YZ-Sammie-Roto-2-v${VERSION}-macos-arm64"
+          echo "keep" > "$DATA/models/keep_me.pt"
+          echo "venv-marker" > "$DATA/worker/.venv/marker.txt"
+          ln -s "$DATA/models" "$DATA/runtime/Sammie-Roto-2/checkpoints"
+
+          # Verify interactive decline exits 0 without touching files.
+          printf 'n\n' | "$PKG/scripts/install.sh" --setup-worker --managed --plugins-dir "$PLUGINS" --data-dir "$DATA"
+          test -d "$PLUGINS/SammieRoto2/SammieRoto2.plugin"
+
+          # Auto-managed install from extracted package (omitting --managed).
+          "$PKG/scripts/install.sh" --yes --plugins-dir "$PLUGINS" --data-dir "$DATA"
+          test ! -d "$PLUGINS/SammieRoto2"
+          test -d "$PLUGINS/YZSammieRoto2/YZSammieRoto2.plugin"
+          test -f "$DATA/worker/start_worker.py"
+          test -f "$DATA/worker/.venv/marker.txt"
+
+          # Delete extracted source folder, then verify managed uninstall preserves models/.
+          rm -rf "$EXTRACT"
+          "./scripts/uninstall.sh" --yes --plugins-dir "$PLUGINS" --data-dir "$DATA"
+          test ! -d "$PLUGINS/YZSammieRoto2"
+          test ! -d "$DATA/worker"
+          test ! -d "$DATA/runtime"
+          test -f "$DATA/models/keep_me.pt"
+
+          # Confirm --remove-models removes models/.
+          "./scripts/uninstall.sh" --yes --remove-models --plugins-dir "$PLUGINS" --data-dir "$DATA"
+          test ! -d "$DATA/models"
+          rm -rf "$PLUGINS" "$DATA"
 
       - name: Upload macOS release archive & SHA-256
         uses: actions/upload-artifact@v4

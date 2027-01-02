@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$AexPath = "",
     [string]$WorkerDir = "",
@@ -8,7 +8,9 @@ param(
     [string]$ModelsDir = "",
     [ValidateSet("auto", "cu130", "cu126", "cpu")]
     [string]$Backend = "auto",
-    [switch]$SetupWorker
+    [switch]$SetupWorker,
+    [switch]$Managed,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,35 +20,52 @@ $SammieZipUrl = "https://github.com/Zarxrax/Sammie-Roto-2/releases/download/v2.5
 $SammieZipSize = 7116934
 $SammieZipSha256 = "c921688a755581b7b3b12bd27894f082ea344b2bd39f8002f03bd23bed207cbd"
 
-function Resolve-Sr2Backend {
+function Resolve-Sr2BackendInfo {
     param([string]$Requested)
-    if ($Requested -ne "auto") {
-        return $Requested
-    }
+    $gpuName = ""
+    $detected = "cpu"
     $nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-    if (-not $nvidiaSmi) {
-        return "cpu"
-    }
-    try {
-        $rows = & $nvidiaSmi.Source --query-gpu=name,compute_cap --format=csv,noheader 2>$null
-        if ($LASTEXITCODE -ne 0 -or -not $rows) {
-            return "cpu"
-        }
-        $first = @($rows)[0].ToString().Trim()
-        $parts = $first -split ","
-        if ($parts.Count -ge 2) {
-            $capStr = $parts[$parts.Count - 1].Trim()
-            $cap = 0.0
-            if ([double]::TryParse($capStr, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$cap)) {
-                if ($cap -ge 7.5) {
-                    return "cu130"
+    if ($nvidiaSmi) {
+        try {
+            $rows = & $nvidiaSmi.Source --query-gpu=name,compute_cap --format=csv,noheader 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rows) {
+                $first = @($rows)[0].ToString().Trim()
+                $parts = $first -split ","
+                if ($parts.Count -ge 2) {
+                    $gpuName = ($parts[0..($parts.Count - 2)] -join ",").Trim()
+                    $capStr = $parts[$parts.Count - 1].Trim()
+                    $cap = 0.0
+                    if ([double]::TryParse($capStr, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$cap)) {
+                        if ($cap -ge 7.5) {
+                            $detected = "cu130"
+                        } elseif ($cap -ge 5.0) {
+                            $detected = "cu126"
+                        } else {
+                            $detected = "cpu"
+                        }
+                    } else {
+                        $detected = "cu130"
+                    }
+                } else {
+                    $gpuName = $first
+                    $detected = "cu130"
                 }
-                return "cu126"
             }
+        } catch {
+            $detected = "cpu"
         }
-        return "cu130"
-    } catch {
-        return "cpu"
+    }
+
+    $chosen = if ($Requested -ne "auto") { $Requested } else { $detected }
+    $sizeEst = switch ($chosen) {
+        "cu130" { "~2.8 GB" }
+        "cu126" { "~2.6 GB" }
+        default { "~0.6 GB" }
+    }
+    return @{
+        Backend = $chosen
+        GpuName = if ($gpuName) { $gpuName } else { "None detected / 未检测到 NVIDIA GPU" }
+        SizeEst = $sizeEst
     }
 }
 
@@ -61,11 +80,46 @@ function Find-UvExecutable {
         $candidates += (Join-Path $env:USERPROFILE ".cargo\bin\uv.exe")
     }
     foreach ($candidate in $candidates) {
-        if (Test-Path $candidate) {
+        if (Test-Path -LiteralPath $candidate) {
             return $candidate
         }
     }
     return $null
+}
+
+function Install-UvExecutable {
+    Write-Host "Installing uv via official installer (https://astral.sh/uv/install.ps1) ..."
+    $prevExec = $null
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Official uv installation failed (exit code $LASTEXITCODE). Install manually from https://docs.astral.sh/uv/"
+    }
+    # Refresh PATH in current session so newly installed uv.exe is immediately discoverable.
+    $extraDirs = @()
+    if ($env:USERPROFILE) {
+        $extraDirs += (Join-Path $env:USERPROFILE ".local\bin")
+        $extraDirs += (Join-Path $env:USERPROFILE ".cargo\bin")
+    }
+    $currentParts = @($env:PATH -split ";")
+    foreach ($d in $extraDirs) {
+        if ((Test-Path -LiteralPath $d) -and ($currentParts -notcontains $d)) {
+            $env:PATH = "$d;$env:PATH"
+        }
+    }
+    $found = Find-UvExecutable
+    if (-not $found) {
+        throw "uv was installed but uv.exe could not be located. Please restart terminal or install from https://docs.astral.sh/uv/"
+    }
+    return $found
+}
+
+function Read-PromptLine {
+    param([string]$Prompt)
+    if ([Console]::IsInputRedirected) {
+        Write-Host -NoNewline $Prompt
+        return [Console]::In.ReadLine()
+    }
+    return Read-Host $Prompt
 }
 
 function Seed-DirectoryMissing {
@@ -73,26 +127,68 @@ function Seed-DirectoryMissing {
         [string]$SourceDir,
         [string]$TargetDir
     )
-    if (-not (Test-Path $SourceDir)) {
+    if (-not (Test-Path -LiteralPath $SourceDir)) {
         return
     }
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
-    Get-ChildItem -Path $SourceDir -Recurse -File | ForEach-Object {
+    Get-ChildItem -LiteralPath $SourceDir -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($SourceDir.Length).TrimStart('\', '/')
         $dstFile = Join-Path $TargetDir $rel
-        if (-not (Test-Path $dstFile)) {
+        if (-not (Test-Path -LiteralPath $dstFile)) {
             $dstParent = Split-Path -Parent $dstFile
-            if (-not (Test-Path $dstParent)) {
+            if (-not (Test-Path -LiteralPath $dstParent)) {
                 New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
             }
-            Copy-Item -Path $_.FullName -Destination $dstFile
+            Copy-Item -LiteralPath $_.FullName -Destination $dstFile
         }
     }
 }
 
+function Copy-ManagedWorker {
+    param(
+        [string]$SourceWorkerDir,
+        [string]$DestWorkerDir
+    )
+    $srcResolved = (Resolve-Path -LiteralPath $SourceWorkerDir).Path.TrimEnd('\', '/')
+    New-Item -ItemType Directory -Force -Path $DestWorkerDir | Out-Null
+    $dstResolved = (Resolve-Path -LiteralPath $DestWorkerDir).Path.TrimEnd('\', '/')
+    if ($srcResolved -ieq $dstResolved) {
+        Write-Host "Managed worker directory already matches source: $dstResolved"
+        return
+    }
+
+    # Copy/update worker source without deleting or overwriting any existing .venv/.
+    $skipDirNames = @(".venv", "__pycache__", ".pytest_cache", "tests", "models", "runtime", "sessions", "dist", "build")
+    $skipExts = @(".log", ".part", ".pt", ".pth", ".safetensors", ".onnx", ".pyc")
+    $skipFileNames = @("daemon.json", "config.json", "daemon.lock", "license_consent.json")
+
+    Get-ChildItem -LiteralPath $SourceWorkerDir -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($SourceWorkerDir.Length).TrimStart('\', '/')
+        $parts = $rel -split '[\\/]'
+        foreach ($part in $parts) {
+            if ($skipDirNames -contains $part) {
+                return
+            }
+        }
+        if ($skipExts -contains $_.Extension.ToLowerInvariant()) {
+            return
+        }
+        if ($skipFileNames -contains $_.Name.ToLowerInvariant()) {
+            return
+        }
+        $dstFile = Join-Path $DestWorkerDir $rel
+        $dstParent = Split-Path -Parent $dstFile
+        if (-not (Test-Path -LiteralPath $dstParent)) {
+            New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
+        }
+        Copy-Item -LiteralPath $_.FullName -Destination $dstFile -Force
+    }
+    Write-Host "Copied managed worker/ (existing .venv preserved) : $dstResolved"
+}
+
 function Test-IsReparsePoint {
     param([string]$Path)
-    if (-not (Test-Path $Path)) {
+    if (-not (Test-Path -LiteralPath $Path)) {
         return $false
     }
     $item = Get-Item -LiteralPath $Path -Force
@@ -109,7 +205,7 @@ function Ensure-CheckpointsJunction {
 
     New-Item -ItemType Directory -Force -Path $EffectiveModelsDir | Out-Null
 
-    if (Test-Path $ckptPath) {
+    if (Test-Path -LiteralPath $ckptPath) {
         if (Test-IsReparsePoint -Path $ckptPath) {
             $item = Get-Item -LiteralPath $ckptPath -Force
             $targetResolved = (Resolve-Path -LiteralPath $EffectiveModelsDir).Path.TrimEnd('\')
@@ -121,9 +217,12 @@ function Ensure-CheckpointsJunction {
                 return
             }
             # Remove only the reparse link itself, never recurse into target weights.
-            [System.IO.Directory]::Delete($ckptPath, $false)
+            & cmd.exe /c "rmdir `"$ckptPath`"" | Out-Null
+            if ($LASTEXITCODE -ne 0 -or (Test-IsReparsePoint -Path $ckptPath)) {
+                throw "Failed to safely remove existing junction '$ckptPath'."
+            }
         } else {
-            if (-not (Test-Path $ckptDistPath)) {
+            if (-not (Test-Path -LiteralPath $ckptDistPath)) {
                 Move-Item -LiteralPath $ckptPath -Destination $ckptDistPath
             } else {
                 Seed-DirectoryMissing -SourceDir $ckptPath -TargetDir $EffectiveModelsDir
@@ -145,7 +244,7 @@ function Ensure-CheckpointsJunction {
 
 function Read-ExistingConfig {
     param([string]$Path)
-    if (-not (Test-Path $Path)) {
+    if (-not (Test-Path -LiteralPath $Path)) {
         return $null
     }
     try {
@@ -154,6 +253,63 @@ function Read-ExistingConfig {
     } catch {
         Write-Warning "Existing config.json could not be parsed; a fresh config will be written: $Path"
         return $null
+    }
+}
+
+function Test-HasPopulatedDataDir {
+    param([string]$Dir)
+    if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
+        return $false
+    }
+    foreach ($marker in @("config.json", "models", "runtime")) {
+        if (Test-Path -LiteralPath (Join-Path $Dir $marker)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Resolve-Sr2DataDir {
+    param([string]$ExplicitDataDir)
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitDataDir)) {
+        return @{ Path = $ExplicitDataDir; ReusedLegacy = $false }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:YZ_SR2_DATA_DIR)) {
+        return @{ Path = $env:YZ_SR2_DATA_DIR; ReusedLegacy = $false }
+    }
+    $baeRoot = Join-Path $env:LOCALAPPDATA "BAE"
+    $newDir = Join-Path $baeRoot "YZSammieRoto2"
+    $legacyDir = Join-Path $baeRoot "SammieRoto2"
+    if (Test-HasPopulatedDataDir -Dir $newDir) {
+        return @{ Path = $newDir; ReusedLegacy = $false }
+    }
+    if (Test-HasPopulatedDataDir -Dir $legacyDir) {
+        return @{ Path = $legacyDir; ReusedLegacy = $true }
+    }
+    return @{ Path = $newDir; ReusedLegacy = $false }
+}
+
+function Remove-LegacyPluginIfPresent {
+    param([string]$PluginsRoot)
+    $legacyDir = Join-Path $PluginsRoot "SammieRoto2"
+    $legacyAex = Join-Path $legacyDir "SammieRoto2.aex"
+    if (Test-Path -LiteralPath $legacyAex) {
+        Write-Host "Removing legacy plug-in to avoid duplicate Match Name YZ_SammieRoto2: $legacyAex"
+        try {
+            Remove-Item -LiteralPath $legacyAex -Force -ErrorAction Stop
+        } catch {
+            $errMsg = $_.Exception.Message
+            Write-Warning "Could not remove legacy $legacyAex ($errMsg)."
+            Write-Warning "Aborted BEFORE copying YZSammieRoto2.aex so two copies of YZ_SammieRoto2 never coexist."
+            Write-Warning "Please close BAE completely (wait a few seconds for bae-aex-runner exit) and re-run Install.bat / .\scripts\install.ps1."
+            throw
+        }
+    }
+    if (Test-Path -LiteralPath $legacyDir) {
+        $remaining = @(Get-ChildItem -LiteralPath $legacyDir -Force -ErrorAction SilentlyContinue)
+        if ($remaining.Count -eq 0) {
+            Remove-Item -LiteralPath $legacyDir -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -166,7 +322,7 @@ function Try-RunBootstrapScript {
         [string]$ResolvedBackend
     )
     $bootstrapPy = Join-Path $WorkerRoot "sr2_worker\bootstrap.py"
-    if (-not (Test-Path $bootstrapPy)) {
+    if (-not (Test-Path -LiteralPath $bootstrapPy)) {
         return $false
     }
     $prevPythonPath = $env:PYTHONPATH
@@ -219,7 +375,7 @@ function Setup-SammieRuntime {
     }
 
     $pyproject = Join-Path $EffectiveRuntimeDir "pyproject.toml"
-    if (-not (Test-Path $pyproject)) {
+    if (-not (Test-Path -LiteralPath $pyproject)) {
         $tmpRoot = Join-Path $EffectiveDataDir ("tmp_bootstrap_" + [Guid]::NewGuid().ToString("N"))
         $zipFile = Join-Path $tmpRoot "Sammie-Roto.zip"
         $extractDir = Join-Path $tmpRoot "extract"
@@ -247,8 +403,8 @@ function Setup-SammieRuntime {
 
             Expand-Archive -LiteralPath $zipFile -DestinationPath $extractDir -Force
             $srcRoot = Join-Path $extractDir "Sammie-Roto-2"
-            if (-not (Test-Path (Join-Path $srcRoot "pyproject.toml"))) {
-                $found = Get-ChildItem -Path $extractDir -Recurse -Filter "pyproject.toml" | Select-Object -First 1
+            if (-not (Test-Path -LiteralPath (Join-Path $srcRoot "pyproject.toml"))) {
+                $found = Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "pyproject.toml" | Select-Object -First 1
                 if (-not $found) {
                     throw "Could not locate pyproject.toml inside extracted Sammie-Roto.zip."
                 }
@@ -256,30 +412,33 @@ function Setup-SammieRuntime {
             }
 
             $runtimeParent = Split-Path -Parent $EffectiveRuntimeDir
-            if (-not (Test-Path $runtimeParent)) {
+            if (-not (Test-Path -LiteralPath $runtimeParent)) {
                 New-Item -ItemType Directory -Force -Path $runtimeParent | Out-Null
             }
             New-Item -ItemType Directory -Force -Path $EffectiveRuntimeDir | Out-Null
 
             Get-ChildItem -LiteralPath $srcRoot -Force | ForEach-Object {
+                if ($_.Name -eq ".venv") {
+                    return
+                }
                 $dst = Join-Path $EffectiveRuntimeDir $_.Name
-                if (Test-Path $dst) {
+                if (Test-Path -LiteralPath $dst) {
                     Remove-Item -LiteralPath $dst -Recurse -Force
                 }
                 Move-Item -LiteralPath $_.FullName -Destination $dst
             }
         } finally {
-            if (Test-Path $tmpRoot) {
+            if (Test-Path -LiteralPath $tmpRoot) {
                 Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
     } else {
-        Write-Host "Sammie-Roto-2 runtime already extracted: $EffectiveRuntimeDir"
+        Write-Host "Sammie-Roto-2 runtime already extracted (existing .venv preserved): $EffectiveRuntimeDir"
     }
 
     Ensure-CheckpointsJunction -EffectiveRuntimeDir $EffectiveRuntimeDir -EffectiveModelsDir $EffectiveModelsDir
 
-    Write-Host "Creating/syncing Python 3.12 uv venv (extra: $ResolvedBackend) in $EffectiveRuntimeDir ..."
+    Write-Host "Creating/syncing isolated Python 3.12 uv venv (extra: $ResolvedBackend) in $EffectiveRuntimeDir ..."
     Push-Location $EffectiveRuntimeDir
     try {
         & $UvPath sync --frozen --python 3.12 --extra $ResolvedBackend
@@ -291,102 +450,115 @@ function Setup-SammieRuntime {
     }
 }
 
-function Test-HasPopulatedDataDir {
-    param([string]$Dir)
-    if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
-        return $false
-    }
-    foreach ($marker in @("config.json", "models", "runtime")) {
-        if (Test-Path -LiteralPath (Join-Path $Dir $marker)) {
-            return $true
-        }
-    }
-    return $false
-}
-
-function Resolve-Sr2DataDir {
-    param([string]$ExplicitDataDir)
-    if (-not [string]::IsNullOrWhiteSpace($ExplicitDataDir)) {
-        return @{ Path = $ExplicitDataDir; ReusedLegacy = $false }
-    }
-    if (-not [string]::IsNullOrWhiteSpace($env:YZ_SR2_DATA_DIR)) {
-        return @{ Path = $env:YZ_SR2_DATA_DIR; ReusedLegacy = $false }
-    }
-    $baeRoot = Join-Path $env:LOCALAPPDATA "BAE"
-    $newDir = Join-Path $baeRoot "YZSammieRoto2"
-    $legacyDir = Join-Path $baeRoot "SammieRoto2"
-    if (Test-HasPopulatedDataDir -Dir $newDir) {
-        return @{ Path = $newDir; ReusedLegacy = $false }
-    }
-    if (Test-HasPopulatedDataDir -Dir $legacyDir) {
-        return @{ Path = $legacyDir; ReusedLegacy = $true }
-    }
-    return @{ Path = $newDir; ReusedLegacy = $false }
-}
-
-function Remove-LegacyPluginIfPresent {
-    param([string]$PluginsRoot)
-    $legacyDir = Join-Path $PluginsRoot "SammieRoto2"
-    $legacyAex = Join-Path $legacyDir "SammieRoto2.aex"
-    if (Test-Path -LiteralPath $legacyAex) {
-        Write-Host "Removing legacy plug-in to avoid duplicate Match Name YZ_SammieRoto2: $legacyAex"
-        try {
-            Remove-Item -LiteralPath $legacyAex -Force -ErrorAction Stop
-        } catch {
-            $errMsg = $_.Exception.Message
-            Write-Warning "Could not remove legacy $legacyAex ($errMsg)."
-            Write-Warning "Aborted BEFORE copying YZSammieRoto2.aex so two copies of YZ_SammieRoto2 never coexist."
-            Write-Warning "Please close BAE completely (wait a few seconds for bae-aex-runner exit) and re-run .\scripts\install.ps1."
-            throw
-        }
-    }
-    if (Test-Path -LiteralPath $legacyDir) {
-        $remaining = @(Get-ChildItem -LiteralPath $legacyDir -Force -ErrorAction SilentlyContinue)
-        if ($remaining.Count -eq 0) {
-            Remove-Item -LiteralPath $legacyDir -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
-
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$WorkerDirExplicit = -not [string]::IsNullOrWhiteSpace($WorkerDir)
+$IsReleasePackage = -not (Test-Path -LiteralPath (Join-Path $RepoRoot "plugin\Cargo.toml"))
+$UseManaged = [bool]$Managed -or ($IsReleasePackage -and -not $WorkerDirExplicit)
+
 if ([string]::IsNullOrWhiteSpace($AexPath)) {
     $rootAex = Join-Path $RepoRoot "YZSammieRoto2.aex"
     $relAex = Join-Path $RepoRoot "plugin\target\release\YZSammieRoto2.aex"
     $relDll = Join-Path $RepoRoot "plugin\target\release\sammie_roto_2.dll"
-    if (Test-Path $rootAex) {
+    if (Test-Path -LiteralPath $rootAex) {
         $AexPath = $rootAex
-    } elseif (Test-Path $relAex) {
+    } elseif (Test-Path -LiteralPath $relAex) {
         $AexPath = $relAex
-    } elseif (Test-Path $relDll) {
+    } elseif (Test-Path -LiteralPath $relDll) {
         $AexPath = $relDll
     } else {
         throw "YZSammieRoto2.aex not found. Extract the release zip or build with: cargo build --manifest-path plugin\Cargo.toml --release"
     }
 }
-if (-not (Test-Path $AexPath)) {
+if (-not (Test-Path -LiteralPath $AexPath)) {
     throw "Plug-in binary not found: $AexPath"
 }
 
 if ([string]::IsNullOrWhiteSpace($WorkerDir)) {
     $WorkerDir = Join-Path $RepoRoot "worker"
 }
-if (-not (Test-Path $WorkerDir)) {
+if (-not (Test-Path -LiteralPath $WorkerDir)) {
     throw "Worker directory not found: $WorkerDir"
 }
-$ResolvedWorkerDir = (Resolve-Path -LiteralPath $WorkerDir).Path
+$SourceWorkerDir = (Resolve-Path -LiteralPath $WorkerDir).Path
 
 $DataDirInfo = Resolve-Sr2DataDir -ExplicitDataDir $DataDir
 $DataDir = $DataDirInfo.Path
-if ($DataDirInfo.ReusedLegacy) {
-    Write-Host "Info: Reusing existing legacy data directory to preserve models/runtime: $DataDir"
-}
-$EffectiveRuntimeDir = if (-not [string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir } else { Join-Path $DataDir "runtime\Sammie-Roto-2" }
-$EffectiveModelsDir = if (-not [string]::IsNullOrWhiteSpace($ModelsDir)) { $ModelsDir } else { Join-Path $DataDir "models" }
-$EffectiveSessionsDir = Join-Path $DataDir "sessions"
+$ExistingCfg = Read-ExistingConfig -Path (Join-Path $DataDir "config.json")
 
+$EffectiveRuntimeDir = if (-not [string]::IsNullOrWhiteSpace($RuntimeDir)) {
+    $RuntimeDir
+} elseif ($ExistingCfg -and $ExistingCfg.runtime_dir) {
+    $ExistingCfg.runtime_dir.ToString()
+} else {
+    Join-Path $DataDir "runtime\Sammie-Roto-2"
+}
+$EffectiveModelsDir = if (-not [string]::IsNullOrWhiteSpace($ModelsDir)) {
+    $ModelsDir
+} elseif ($ExistingCfg -and $ExistingCfg.models_dir) {
+    $ExistingCfg.models_dir.ToString()
+} else {
+    Join-Path $DataDir "models"
+}
+$EffectiveSessionsDir = if ($ExistingCfg -and $ExistingCfg.sessions_dir) {
+    $ExistingCfg.sessions_dir.ToString()
+} else {
+    Join-Path $DataDir "sessions"
+}
+
+$TargetWorkerDir = if ($UseManaged) { Join-Path $DataDir "worker" } else { $SourceWorkerDir }
 $PluginsRoot = if (-not [string]::IsNullOrWhiteSpace($PluginDir)) { $PluginDir } else { Join-Path $env:LOCALAPPDATA "BAE\Plug-ins" }
 $PluginDest = Join-Path $PluginsRoot "YZSammieRoto2"
 $DestAex = Join-Path $PluginDest "YZSammieRoto2.aex"
+
+$BackendInfo = Resolve-Sr2BackendInfo -Requested $Backend
+$ResolvedBackend = $BackendInfo.Backend
+$ExistingUv = Find-UvExecutable
+
+# Show transparent bilingual summary & ask confirmation BEFORE any network download or file mutation.
+if ($SetupWorker -and -not $Yes) {
+    Write-Host "----------------------------------------------------------------------------"
+    Write-Host " Installation Plan / 安装计划确认"
+    Write-Host "----------------------------------------------------------------------------"
+    Write-Host "  Plug-in path / 插件安装路径    : $DestAex"
+    if ($UseManaged) {
+        Write-Host "  Managed worker / 托管工作目录  : $TargetWorkerDir (safe to delete zip afterwards / 装完可删压缩包)"
+    } else {
+        Write-Host "  Worker dir / 工作目录          : $TargetWorkerDir (dev repo mode / 开发目录模式)"
+    }
+    Write-Host "  Runtime dir / 运行时目录       : $EffectiveRuntimeDir"
+    Write-Host "  Models dir / 模型目录          : $EffectiveModelsDir"
+    Write-Host "  Detected GPU / 检测到显卡      : $($BackendInfo.GpuName)"
+    Write-Host "  PyTorch backend / 推理后端     : $ResolvedBackend (estimated download / 预计下载: $($BackendInfo.SizeEst))"
+    if ($ResolvedBackend -eq "cpu") {
+        Write-Host "  [WARNING] No CUDA GPU selected; CPU inference is much slower than GPU."
+        Write-Host "  [提示] 当前将使用 CPU 推理，速度明显慢于 NVIDIA GPU。"
+    }
+    if ($ExistingUv) {
+        Write-Host "  uv tool / 环境工具             : Found ($ExistingUv)"
+    } else {
+        Write-Host "  uv tool / 环境工具             : Missing -- will install via https://astral.sh/uv/install.ps1"
+        Write-Host "                                   未检测到，将通过官方脚本自动安装 uv"
+    }
+    Write-Host "  Upstream runtime / 上游运行时  : Sammie-Roto-2 v$SammieVersion (~7.1 MB, SHA-256 verified)"
+    Write-Host ""
+    Write-Host "  Promise / 说明："
+    Write-Host "   - NEVER modifies your system global Python / 绝不修改系统全局 Python。"
+    Write-Host "   - Does NOT pre-download AI model weights / 不会预下载任何 AI 模型权重（按需在工作台内下载）。"
+    if ($DataDirInfo.ReusedLegacy) {
+        Write-Host "   - Reusing legacy data dir to preserve models/runtime / 自动沿用旧数据目录保留已有模型与环境。"
+    }
+    Write-Host "----------------------------------------------------------------------------"
+    $reply = Read-PromptLine -Prompt "Proceed with installation? / 是否继续安装？ [Y/n]: "
+    if ($reply -and $reply.Trim() -match '^(n|no)$') {
+        Write-Host "Installation cancelled by user (zero downloads, no files changed) / 用户已取消安装（未执行任何下载或修改）。"
+        exit 0
+    }
+    Write-Host ""
+}
+
+if ($DataDirInfo.ReusedLegacy) {
+    Write-Host "Info: Reusing existing legacy data directory to preserve models/runtime: $DataDir"
+}
 
 # Remove legacy SammieRoto2\SammieRoto2.aex BEFORE copying the new binary so two
 # copies of Match Name YZ_SammieRoto2 never coexist if BAE holds a lock.
@@ -398,7 +570,7 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 $runningBae = Get-Process -Name "bae", "bae-aex-runner" -ErrorAction SilentlyContinue
 if ($runningBae) {
     $names = ($runningBae | Select-Object -ExpandProperty ProcessName -Unique) -join ", "
-    Write-Warning "Detected running BAE process(es): $names. If copy fails due to a file lock, close BAE completely and re-run scripts\install.ps1."
+    Write-Warning "Detected running BAE process(es): $names. If copy fails due to a file lock, close BAE completely and re-run Install.bat / scripts\install.ps1."
 }
 
 try {
@@ -406,14 +578,15 @@ try {
 } catch {
     $errMsg = $_.Exception.Message
     Write-Warning "Could not overwrite $DestAex ($errMsg)."
-    Write-Warning "BAE or bae-aex-runner likely has YZSammieRoto2.aex locked. Please close BAE completely (wait a few seconds for runner exit) and re-run .\scripts\install.ps1."
+    Write-Warning "BAE or bae-aex-runner likely has YZSammieRoto2.aex locked. Please close BAE completely (wait a few seconds for runner exit) and re-run Install.bat / .\scripts\install.ps1."
     throw
 }
 
-$ResolvedBackend = Resolve-Sr2Backend -Requested $Backend
-$ConfigPath = Join-Path $DataDir "config.json"
-$ExistingCfg = Read-ExistingConfig -Path $ConfigPath
+if ($UseManaged) {
+    Copy-ManagedWorker -SourceWorkerDir $SourceWorkerDir -DestWorkerDir $TargetWorkerDir
+}
 
+$ConfigPath = Join-Path $DataDir "config.json"
 $AcceptedLicenses = [ordered]@{
     "s-lab-1.0"           = $false
     "cc-by-nc-4.0"        = $false
@@ -430,24 +603,12 @@ if ($ExistingCfg -and $ExistingCfg.accepted_nc_licenses) {
 
 $Config = [ordered]@{
     version              = 1
-    worker_dir           = $ResolvedWorkerDir
+    worker_dir           = (Resolve-Path -LiteralPath $TargetWorkerDir).Path
     runtime_dir          = $EffectiveRuntimeDir
     models_dir           = $EffectiveModelsDir
     sessions_dir         = $EffectiveSessionsDir
     backend              = $ResolvedBackend
     accepted_nc_licenses = $AcceptedLicenses
-}
-if ([string]::IsNullOrWhiteSpace($ModelsDir) -and $ExistingCfg -and $ExistingCfg.models_dir) {
-    $Config["models_dir"] = $ExistingCfg.models_dir.ToString()
-    $EffectiveModelsDir = $Config["models_dir"]
-}
-if ([string]::IsNullOrWhiteSpace($RuntimeDir) -and $ExistingCfg -and $ExistingCfg.runtime_dir) {
-    $Config["runtime_dir"] = $ExistingCfg.runtime_dir.ToString()
-    $EffectiveRuntimeDir = $Config["runtime_dir"]
-}
-if ($ExistingCfg -and $ExistingCfg.sessions_dir) {
-    $Config["sessions_dir"] = $ExistingCfg.sessions_dir.ToString()
-    $EffectiveSessionsDir = $Config["sessions_dir"]
 }
 
 New-Item -ItemType Directory -Force -Path $EffectiveModelsDir | Out-Null
@@ -457,9 +618,9 @@ $Json = $Config | ConvertTo-Json -Depth 5
 [System.IO.File]::WriteAllText($ConfigPath, $Json + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
 if ($SetupWorker) {
-    $UvPath = Find-UvExecutable
+    $UvPath = $ExistingUv
     if (-not $UvPath) {
-        throw "uv is required for -SetupWorker. Install uv from https://docs.astral.sh/uv/ and re-run."
+        $UvPath = Install-UvExecutable
     }
     Setup-SammieRuntime `
         -UvPath $UvPath `
@@ -467,21 +628,28 @@ if ($SetupWorker) {
         -EffectiveRuntimeDir $EffectiveRuntimeDir `
         -EffectiveModelsDir $EffectiveModelsDir `
         -ResolvedBackend $ResolvedBackend `
-        -WorkerRoot $ResolvedWorkerDir
+        -WorkerRoot $Config.worker_dir
 }
 
 $VenvPython = Join-Path $EffectiveRuntimeDir ".venv\Scripts\pythonw.exe"
 Write-Host ""
 Write-Host "Installed YZ Sammie roto 2 : $DestAex"
 Write-Host "Wrote config               : $ConfigPath"
-Write-Host "Worker directory           : $ResolvedWorkerDir"
+Write-Host "Worker directory           : $($Config.worker_dir)"
 Write-Host "Runtime directory          : $EffectiveRuntimeDir"
 Write-Host "Models directory           : $EffectiveModelsDir"
 Write-Host "Selected backend           : $ResolvedBackend"
-if (-not (Test-Path $VenvPython)) {
+if ($UseManaged) {
+    Write-Host ""
+    Write-Host "============================================================================"
+    Write-Host " 现在可以安全删除下载的压缩包和解压文件夹"
+    Write-Host " You can now safely delete the downloaded ZIP and extracted folder."
+    Write-Host "============================================================================"
+}
+if (-not (Test-Path -LiteralPath $VenvPython)) {
     Write-Host ""
     Write-Host "Next step -- set up the pinned Sammie-Roto-2 v$SammieVersion Python 3.12 runtime:"
-    Write-Host "  .\scripts\install.ps1 -SetupWorker -Backend $ResolvedBackend"
+    Write-Host "  Double-click Install.bat  OR run: .\scripts\install.ps1 -SetupWorker -Backend $ResolvedBackend"
 }
 Write-Host ""
 Write-Host "Restart BAE or click 'Search Again' in Preferences > Plug-in & Script Folders."

@@ -1,6 +1,6 @@
 [package]
 name = "sammie-roto-2-aex"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0"
 description = "YZ Sammie roto 2 interactive AI rotoscoping, matting, and object removal effect plug-in (.aex / .plugin) for BAE and compatible hosts."

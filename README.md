@@ -76,42 +76,64 @@
 
 ---
 
-## 安装指南
+## 安装与卸载（推荐一键双击）
 
-### Windows（共享 BAE 插件目录）
+### 默认安装流程：解压 -> 双击 -> 删安装包 -> 打开 BAE
 
-默认所有插件二进制、运行时 `uv` 虚拟环境与模型权重都安装在 `C:` 盘 `%LOCALAPPDATA%\BAE\` 下（升级 BAE 本体不会丢失插件）：
+1. **解压** 下载好的发布压缩包（Windows：`YZ-Sammie-Roto-2-v*-windows-x64.zip`；macOS：`YZ-Sammie-Roto-2-v*-macos-arm64.zip`）。
+2. **双击运行一键安装器**：
+   - **Windows**：双击根目录 **`Install.bat`**。
+   - **macOS（Apple Silicon `arm64`）**：双击根目录 **`Install.command`**（自动尝试清除下载隔离属性 `xattr -cr`）。
+3. **阅读透明确认提示并回车继续**：安装器在联网前会清晰列出插件路径、托管 `worker/` 与 `runtime/` 目录、检测到的显卡与后端预计下载体积（`cu130` ~2.8 GB、`cu126` ~2.6 GB、`macos` ~1.2 GB、`cpu` ~0.6 GB）、是否自动安装官方 `uv`，并明确承诺 **绝不修改系统全局 Python、不预下载 AI 模型权重**；输入 `n` 可零下载取消。
+4. **安全删除安装包**：托管模式会将 `worker/` 自动复制到 `%LOCALAPPDATA%\BAE\YZSammieRoto2\worker\`（macOS：`~/Library/Application Support/BAE/YZSammieRoto2/worker/`），升级时保留已有 `.venv` 与 `models/`。安装完成后出现提示即可**安全删除下载的压缩包和解压文件夹**。
+5. **打开 BAE**：重启 BAE 或在 **首选项 ▸ 插件和脚本文件夹** 点击 **重新查找**，在 **效果 ▸ YZ Tools ▸ YZ Sammie roto 2** 中使用。
 
-- 插件：`%LOCALAPPDATA%\BAE\Plug-ins\YZSammieRoto2\YZSammieRoto2.aex`
-- 运行数据/配置：`%LOCALAPPDATA%\BAE\YZSammieRoto2\`（`config.json`、`daemon.json`、`plugin.log`、`daemon.log`、`runtime\`、`models\`、`sessions\`、`frames_cache\`；若旧版 `%LOCALAPPDATA%\BAE\SammieRoto2\` 已包含 `config.json`、`models\` 或 `runtime\`，升级时会自动沿用旧数据目录，无需重新下载模型或重建环境）
+> **若不小心只手动复制了 `.aex` / `.plugin`**：首次渲染时插件会友好弹出一次双语提示框（**打开帮助与模型** / **关闭**），指引你关闭 BAE 并双击 `Install.bat` / `Install.command`；CI 或无头环境下可通过 `YZ_SR2_NO_PROMPT=1` / `BAE_AEX_NO_PROMPT=1` 自动静音。
+
+### 卸载（默认保留已下载模型）
+
+- **Windows**：双击 **`Uninstall.bat`**（或在终端运行 `.\scripts\uninstall.ps1`）。
+- **macOS**：双击 **`Uninstall.command`**（或在终端运行 `./scripts/uninstall.sh`）。
+- 卸载会优雅停止本插件守护进程（绝不关闭 BAE），安全解除 `checkpoints` 联接/软链接，移除插件目录、托管 `worker/`、`runtime/`、`frames_cache/`、配置与日志，并**默认保留 `models/` 模型权重**（重装免重下；仅在单独确认 `[y/N]` 或传入 `-RemoveModels` / `--remove-models` 时删除）。
+
+### 默认安装路径（共享 BAE 插件目录）
+
+- **Windows**：
+  - 插件：`%LOCALAPPDATA%\BAE\Plug-ins\YZSammieRoto2\YZSammieRoto2.aex`
+  - 运行数据/配置：`%LOCALAPPDATA%\BAE\YZSammieRoto2\`（`worker\`、`config.json`、`daemon.json`、`plugin.log`、`daemon.log`、`runtime\`、`models\`、`sessions\`、`frames_cache\`；若旧版 `%LOCALAPPDATA%\BAE\SammieRoto2\` 已包含 `config.json`、`models\` 或 `runtime\`，升级时会自动沿用旧数据目录，无需重新下载模型或重建环境）
+- **macOS Apple Silicon（`arm64`）**：
+  - 插件：`~/Library/Application Support/BAE/Plug-ins/YZSammieRoto2/YZSammieRoto2.plugin`
+  - 运行数据/配置：`~/Library/Application Support/BAE/YZSammieRoto2/`（升级时若检测到旧版 `SammieRoto2/` 已含 `config.json`、`models/` 或 `runtime/`，自动沿用不丢模型）
+
+> 若更新或卸载时提示 `YZSammieRoto2.aex` 或旧版 `SammieRoto2.aex` 被占用，请先完全退出 BAE（等待数秒让 `bae-aex-runner.exe` 释放句柄），再重新运行安装/卸载程序。安装器会先清理旧版 `Plug-ins\SammieRoto2\SammieRoto2.aex` 再写入新文件，避免同一匹配名 `YZ_SammieRoto2` 并存。
+
+> **macOS Gatekeeper 提示**：发布包使用 ad-hoc 签名（不启用 hardened runtime，与 BAE 保持一致）。`Install.command` 与 `install.sh` 会自动执行 `xattr -cr` 移除隔离属性；若手动拖放安装遇到“无法验证开发者”，可执行：
+> `xattr -cr ~/Library/Application\ Support/BAE/Plug-ins/YZSammieRoto2/YZSammieRoto2.plugin`
+
+### 进阶 / 手动命令行安装
 
 ```powershell
-# 一键安装插件 + 下载校验 Sammie-Roto-2 v2.5.1 + 创建 Python 3.12 uv 环境（自动识别 cu130 / cu126 / cpu）
-.\scripts\install.ps1 -SetupWorker
-
-# 可选参数：显式指定后端或自定义模型目录
+# Windows：一键托管安装（加 -Yes 跳过交互确认，或 -ModelsDir 自定义模型目录）
+.\scripts\install.ps1 -SetupWorker -Managed
 .\scripts\install.ps1 -SetupWorker -Backend cu130 -ModelsDir "C:\AIModels\YZSammieRoto2"
 
-# 仅安装/更新 .aex 与 config.json（跳过运行时重建）
-.\scripts\install.ps1
+# Windows：仅安装/更新 .aex 与 config.json（开发者仓库模式，不复制 worker）
+.\scripts\install.ps1 -WorkerDir ".\worker"
+
+# Windows：无交互卸载（默认保留 models/；加 -RemoveModels 一并删除模型）
+.\scripts\uninstall.ps1 -Yes
+.\scripts\uninstall.ps1 -Yes -RemoveModels
 ```
-
-> 若更新时提示 `YZSammieRoto2.aex` 或旧版 `SammieRoto2.aex` 被占用，请先完全退出 BAE（等待数秒让 `bae-aex-runner.exe` 释放句柄），再重新运行 `install.ps1`。脚本会先清理旧版 `Plug-ins\SammieRoto2\SammieRoto2.aex` 再写入新文件，避免同一匹配名 `YZ_SammieRoto2` 并存。
-
-### macOS Apple Silicon（`arm64`）
-
-- 插件：`~/Library/Application Support/BAE/Plug-ins/YZSammieRoto2/YZSammieRoto2.plugin`
-- 运行数据/配置：`~/Library/Application Support/BAE/YZSammieRoto2/`（升级时若检测到旧版 `SammieRoto2/` 已含 `config.json`、`models/` 或 `runtime/`，自动沿用不丢模型）
 
 ```bash
-chmod +x scripts/install.sh
-./scripts/install.sh --setup-worker
+# macOS：手动命令行安装 / 卸载
+./scripts/install.sh --setup-worker --managed
+./scripts/install.sh --setup-worker --backend macos --models ~/AIModels/YZSammieRoto2
+./scripts/uninstall.sh --yes
+./scripts/uninstall.sh --yes --remove-models
 ```
 
-可选参数：`--backend macos|cpu`、`--models <dir>`、`--runtime <dir>`、`--data-dir <dir>`、`--worker <dir>`、`--plugin <path>`。
-
-> **Gatekeeper 提示**：发布包使用 ad-hoc 签名（不启用 hardened runtime，与 BAE 保持一致）。`install.sh` 会自动执行 `xattr -cr` 移除隔离属性；若手动拖放安装遇到“无法验证开发者”，可执行：
-> `xattr -cr ~/Library/Application\ Support/BAE/Plug-ins/YZSammieRoto2/YZSammieRoto2.plugin`
+可选参数：`-AexPath` / `--plugin`、`-PluginDir` / `--plugins-dir`、`-DataDir` / `--data-dir`、`-RuntimeDir` / `--runtime`、`-ModelsDir` / `--models`、`-WorkerDir` / `--worker`、`-Backend` / `--backend`、`-Managed` / `--managed`、`-Yes` / `--yes`。
 
 ---
 
@@ -162,10 +184,10 @@ cargo test --manifest-path plugin\Cargo.toml --lib
 pytest -v worker\tests\
 
 # 可复现零泄露 Windows 发布打包（路径重映射、/DEBUG:NONE、ASCII+UTF-16LE 泄露扫描、SHA-256）
-.\scripts\package_release.ps1 -Version "0.1.0"
+.\scripts\package_release.ps1 -Version "0.1.1"
 ```
 
-macOS 打包命令：`bash scripts/package_macos.sh 0.1.0`（输出 `dist/YZ-Sammie-Roto-2-v0.1.0-macos-arm64.zip` 与 `.sha256`）。CI 工作流见 `.github/workflows/build-macos.yml`。
+macOS 打包命令：`bash scripts/package_macos.sh 0.1.1`（输出 `dist/YZ-Sammie-Roto-2-v0.1.1-macos-arm64.zip` 与 `.sha256`）。CI 工作流见 `.github/workflows/build-macos.yml`。
 
 ---
 
@@ -196,7 +218,7 @@ macOS 打包命令：`bash scripts/package_macos.sh 0.1.0`（输出 `dist/YZ-Sam
 - **Architecture**: Native Rust SmartFX/AEGP plug-in (`YZSammieRoto2.aex` / `YZSammieRoto2.plugin`) + persistent local Python 3.12 HTTP daemon + zero-CDN offline Interactive Roto Studio web app (no Node.js, no CEP/CEF, no Adobe SDK headers). Verified compatible through BAE `0.2.16` / `0.2.17`.
 - **BYO Upstream Runtime & Models**: No model weights or upstream source archives are bundled. The installer downloads pinned `Zarxrax/Sammie-Roto-2 v2.5.1` (SHA-256 verified) into an isolated `uv` Python 3.12 environment (`cu130` for modern RTX / Blackwell `sm_120`, `cu126` for older NVIDIA GPUs, `macos` for Apple Silicon, or `cpu`). Optional non-commercial checkpoints (S-Lab 1.0, CC BY-NC 4.0, Stability AI Community License) require explicit user consent before download or execution.
 - **Zero-Export Return & Portable Project Storage**: Clicking **Done & Return to BAE** syncs results back to the layer non-destructively and focuses BAE without manual export. Saved projects store lightweight masks, mattes, removal frames, and points under `<project_dir>/YZ_SammieRoto2/<session_id>/` (relocating cleanly with the project folder), while heavy decoded `frames/` stay under local `frames_cache/`. Unsaved sessions use `%LOCALAPPDATA%\BAE\YZSammieRoto2\sessions\` (legacy `SammieRoto2\` data dirs are preserved automatically on upgrade) and migrate automatically once the project is saved and Studio is reopened. Export defaults to `<project_dir>/YZ_SammieRoto2_Exports/`.
-- **Windows Install**: `.\scripts\install.ps1 -SetupWorker` (removes legacy `SammieRoto2\SammieRoto2.aex` if present, installs to `%LOCALAPPDATA%\BAE\Plug-ins\YZSammieRoto2\YZSammieRoto2.aex`, and writes `config.json` in `%LOCALAPPDATA%\BAE\YZSammieRoto2\` or reuses populated legacy `SammieRoto2\`). Close BAE first if updating a loaded `.aex`.
-- **macOS Install (`arm64`)**: `./scripts/install.sh --setup-worker` (installs to `~/Library/Application Support/BAE/Plug-ins/YZSammieRoto2/YZSammieRoto2.plugin` and runs `xattr -cr`). Physical Apple Silicon MPS inference awaits community hardware verification.
-- **Packaging**: `.\scripts\package_release.ps1 -Version "0.1.0"` and `bash scripts/package_macos.sh 0.1.0` apply path remapping, strip debug info (`/DEBUG:NONE`), exclude all venvs/weights/sessions/logs, run ASCII + UTF-16LE leak scans, and emit `.zip` + `.sha256`.
+- **Windows Install**: Extract ZIP -> double-click **`Install.bat`** -> read the transparent confirmation (`[Y/n]`, never touches global Python, never pre-downloads AI weights) -> delete ZIP/folder -> open BAE. Uninstall via **`Uninstall.bat`** (preserves `models/` by default). Advanced CLI: `.\scripts\install.ps1 -SetupWorker` / `.\scripts\uninstall.ps1`. Close BAE first if updating a loaded `.aex`.
+- **macOS Install (`arm64`)**: Extract ZIP -> double-click **`Install.command`** (runs `xattr -cr` automatically) -> confirm -> delete ZIP/folder -> open BAE. Uninstall via **`Uninstall.command`** (preserves `models/` by default). If the plug-in is copied manually without running the installer, BAE shows a one-time bilingual guidance dialog (`Open Help & Models` / `Close`). Physical Apple Silicon MPS inference awaits community hardware verification.
+- **Packaging**: `.\scripts\package_release.ps1 -Version "0.1.1"` and `bash scripts/package_macos.sh 0.1.1` apply path remapping, strip debug info (`/DEBUG:NONE`), exclude all venvs/weights/sessions/logs, run ASCII + UTF-16LE leak scans, and emit `.zip` + `.sha256`.
 - **Credits**: Inspired by [tenetmotion/Samosa](https://github.com/tenetmotion/Samosa) and powered by [Zarxrax/Sammie-Roto-2](https://github.com/Zarxrax/Sammie-Roto-2) `v2.5.1` (both GPL-3.0).

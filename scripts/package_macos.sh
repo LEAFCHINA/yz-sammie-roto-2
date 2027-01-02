@@ -119,9 +119,40 @@ if [[ -d "$REPO_ROOT/docs/images" ]]; then
     mkdir -p "$STAGE/docs/images"
     cp "$REPO_ROOT/docs/images/"* "$STAGE/docs/images/" 2>/dev/null || true
 fi
+for cmd_file in Install.command Uninstall.command; do
+    if [[ ! -f "$REPO_ROOT/$cmd_file" ]]; then
+        echo "ERROR: Missing root launcher: $REPO_ROOT/$cmd_file" >&2
+        exit 1
+    fi
+    cp "$REPO_ROOT/$cmd_file" "$STAGE/$cmd_file"
+    chmod 0755 "$STAGE/$cmd_file"
+done
 mkdir -p "$STAGE/scripts"
-cp "$REPO_ROOT/scripts/install.sh" "$STAGE/scripts/install.sh"
-chmod 755 "$STAGE/scripts/install.sh"
+for sh_file in install.sh uninstall.sh; do
+    if [[ ! -f "$REPO_ROOT/scripts/$sh_file" ]]; then
+        echo "ERROR: Missing script: $REPO_ROOT/scripts/$sh_file" >&2
+        exit 1
+    fi
+    cp "$REPO_ROOT/scripts/$sh_file" "$STAGE/scripts/$sh_file"
+    chmod 0755 "$STAGE/scripts/$sh_file"
+done
+
+# Enforce pure LF (CR=0) and executable bits on staged .sh and .command files.
+/usr/bin/python3 - "$STAGE" <<'PY'
+import stat
+import sys
+from pathlib import Path
+
+stage = Path(sys.argv[1])
+for name in ("Install.command", "Uninstall.command", "scripts/install.sh", "scripts/uninstall.sh"):
+    p = stage / name
+    data = p.read_bytes()
+    if b"\r" in data:
+        raise SystemExit(f"ERROR: CR byte found in {name} (must be pure LF)")
+    mode = p.stat().st_mode
+    if (mode & 0o111) != 0o111:
+        raise SystemExit(f"ERROR: {name} is not executable (mode {oct(stat.S_IMODE(mode))})")
+PY
 
 # Copy worker source without venvs, caches, logs, runtime, models, sessions, or weights.
 /usr/bin/python3 - "$REPO_ROOT/worker" "$STAGE/worker" <<'PY'

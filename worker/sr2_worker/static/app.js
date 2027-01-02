@@ -139,6 +139,7 @@ const state = {
 const $ = (id) => document.getElementById(id);
 
 const els = {
+  brandVer: $("brand-ver"),
   daemonPill: $("daemon-pill"),
   daemonPillText: $("daemon-pill-text"),
   sessionPill: $("session-pill"),
@@ -1138,7 +1139,10 @@ function renderHealthUI() {
   if (h.busy) parts.push(t("statusBusy"));
   els.daemonPillText.textContent = parts.join(" · ") || t("statusReady");
 
-  const tooltipLines = [`Daemon v${h.version || "0.1.0"} · Sammie ${h.sammie_version || "2.5.1"}`];
+  if (els.brandVer && h.version) {
+    els.brandVer.textContent = `v${h.version}`;
+  }
+  const tooltipLines = [`Daemon v${h.version || "0.1.1"} · Sammie ${h.sammie_version || "2.5.1"}`];
   if (h.vram_total_mb > 0) {
     tooltipLines.push(`VRAM: ${Math.round(h.vram_free_mb || 0)} / ${Math.round(h.vram_total_mb)} MB free`);
   }

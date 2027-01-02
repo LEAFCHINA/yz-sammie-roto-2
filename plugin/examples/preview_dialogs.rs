@@ -2,6 +2,7 @@
 //! Usage (Windows):
 //!   cargo run --example preview_dialogs -- --help --lang zh [--auto-close-ms 3000]
 //!   cargo run --example preview_dialogs -- --progress --lang en [--auto-close-ms 3000]
+//!   cargo run --example preview_dialogs -- --missing-env --lang zh [--auto-close-ms 3000]
 //!   cargo run --example preview_dialogs -- --setup --lang zh [--auto-close-ms 3000]
 
 #[cfg(windows)]
@@ -10,7 +11,8 @@ fn main() {
 
     use sammie_roto_2::i18n::Lang;
     use sammie_roto_2::ui::{
-        StartupProgressWindow, show_help_dialog_with_timeout, show_setup_notice_dialog_with_timeout,
+        StartupProgressWindow, show_help_dialog_with_timeout, show_missing_env_dialog_with_timeout,
+        show_setup_notice_dialog_with_timeout,
     };
 
     let args: Vec<String> = env::args().skip(1).collect();
@@ -23,6 +25,7 @@ fn main() {
         match args[i].as_str() {
             "--help" => mode = "help",
             "--progress" => mode = "progress",
+            "--missing-env" => mode = "missing-env",
             "--setup" => mode = "setup",
             "--lang" => {
                 if let Some(v) = args.get(i + 1)
@@ -50,6 +53,10 @@ fn main() {
             let w = StartupProgressWindow::open(lang, auto_close_ms);
             w.update(45, 3.2);
             w.join();
+        }
+        "missing-env" => {
+            let action = show_missing_env_dialog_with_timeout(lang, false, auto_close_ms);
+            println!("MissingEnvAction: {action:?}");
         }
         "setup" => {
             show_setup_notice_dialog_with_timeout(

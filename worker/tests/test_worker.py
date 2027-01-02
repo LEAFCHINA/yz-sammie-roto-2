@@ -586,6 +586,7 @@ def test_single_instance_auth_health_and_static(mock_daemon: dict[str, Any]) -> 
     assert code == 200
     assert health_pub["ok"] is True
     assert health_pub["service"] == "yz-sammie-roto-2"
+    assert health_pub["version"] == "0.1.1"
     assert health_pub["sammie_version"] == "2.5.1"
     assert health_pub["runtime_ready"] is True
     assert "models_dir" not in health_pub

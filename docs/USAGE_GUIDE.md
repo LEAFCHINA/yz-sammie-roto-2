@@ -12,22 +12,16 @@
 
 ## 1. 3 分钟快速上手（完整首趟抠像）
 
-### 第 1 步：安装并重启 BAE
+### 第 1 步：一键安装并重启 BAE（解压 -> 双击 -> 删安装包）
 
-在仓库或发布包解压目录打开终端执行一次安装：
+1. 解压发布压缩包。
+2. **Windows** 双击根目录 **`Install.bat`**；**macOS Apple Silicon（`arm64`）** 双击根目录 **`Install.command`**（自动执行 `xattr -cr`）。
+3. 核对安装器显示的显卡、预计下载体积与目录，按回车（`Y`）继续（不会修改系统全局 Python，不会预下载 AI 模型权重）。
+4. 安装完成看到提示后即可**安全删除下载的压缩包和解压文件夹**，然后重启 BAE，或在 **首选项 ▸ 插件和脚本文件夹** 点击 **重新查找**。
 
-```powershell
-# Windows（自动检测 CUDA 版本并安装到 C: 盘 %LOCALAPPDATA%\BAE\）
-.\scripts\install.ps1 -SetupWorker
-```
+> 如需卸载，双击 **`Uninstall.bat`** / **`Uninstall.command`**（默认保留已下载的 `models/` 模型权重，重装免重下）。进阶命令行参数见仓库 `README.md`。
 
-```bash
-# macOS Apple Silicon（arm64）
-chmod +x scripts/install.sh
-./scripts/install.sh --setup-worker
-```
-
-安装完成后重启 BAE，或在 **首选项 ▸ 插件和脚本文件夹** 点击 **重新查找**。
+> 若未运行一键安装器而只手动复制了 `.aex` / `.plugin`，首次渲染时插件会自动弹出一次引导窗（**打开帮助与模型** / **关闭**），指引你关闭 BAE 后运行 `Install.bat` / `Install.command`。
 
 ### 第 2 步：给图层添加效果
 
@@ -312,7 +306,7 @@ BAE 会缓存效果参数名列表：
 
 ### Q6：更新插件时提示 `YZSammieRoto2.aex` 或旧版 `SammieRoto2.aex` 无法覆盖 / 被占用
 
-说明 BAE 或后台 `bae-aex-runner.exe` 仍持有插件文件句柄。完全退出 BAE 并等待几秒确认进程结束，再重新运行 `.\scripts\install.ps1` 即可。
+说明 BAE 或后台 `bae-aex-runner.exe` 仍持有插件文件句柄。完全退出 BAE 并等待几秒确认进程结束，再重新双击 **`Install.bat`**（或运行 `.\scripts\install.ps1`）即可。
 
 ### Q7：工作台提示 `401` 或「无法连接本地守护进程」
 

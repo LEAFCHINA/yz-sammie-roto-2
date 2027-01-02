@@ -218,69 +218,121 @@ fn find_python_in_venv(root: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn locate_worker_launch() -> Result<WorkerLaunchSpec, String> {
-    let cfg = crate::log::read_config();
-    let runtime_dir = log::resolve_runtime_dir();
-    let models_dir = log::resolve_models_dir();
-    let sessions_dir = log::resolve_sessions_dir();
-    let data_dir = log::app_data_dir();
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PythonEnvStatus {
+    Ready {
+        python_exe: PathBuf,
+        worker_dir: PathBuf,
+    },
+    Missing {
+        worker_dir: Option<PathBuf>,
+        reason: String,
+    },
+}
 
-    let mut worker_candidates = Vec::new();
+fn worker_candidates() -> Vec<PathBuf> {
+    let cfg = crate::log::read_config();
+    let mut candidates = Vec::new();
     if let Some(env_dir) = std::env::var_os("YZ_SR2_WORKER_DIR").filter(|s| !s.is_empty()) {
-        worker_candidates.push(PathBuf::from(env_dir));
+        candidates.push(PathBuf::from(env_dir));
     }
     if let Some(dir) = cfg
         .as_ref()
         .and_then(|c| c.worker_dir.as_ref())
         .filter(|s| !s.trim().is_empty())
     {
-        worker_candidates.push(PathBuf::from(dir));
+        candidates.push(PathBuf::from(dir));
     }
     if let Some(here) = dll_dir() {
-        worker_candidates.push(here.join("worker"));
+        candidates.push(here.join("worker"));
         if let Some(parent) = here.parent() {
-            worker_candidates.push(parent.join("worker"));
+            candidates.push(parent.join("worker"));
             if let Some(gp) = parent.parent() {
-                worker_candidates.push(gp.join("worker"));
+                candidates.push(gp.join("worker"));
                 if let Some(ggp) = gp.parent() {
-                    worker_candidates.push(ggp.join("worker"));
+                    candidates.push(ggp.join("worker"));
                 }
             }
         }
     }
+    candidates
+}
 
-    for wdir in worker_candidates {
-        let Some(script_path) = find_worker_script(&wdir) else {
+fn missing_env_reason(has_worker: bool) -> String {
+    if has_worker {
+        if cfg!(target_os = "macos") {
+            "worker scripts found, but isolated Python 3.12 .venv is missing; run Install.command"
+                .into()
+        } else {
+            "worker scripts found, but isolated Python 3.12 .venv is missing; run Install.bat"
+                .into()
+        }
+    } else if cfg!(target_os = "macos") {
+        "worker scripts and isolated Python 3.12 .venv not found; run Install.command".into()
+    } else {
+        "worker scripts and isolated Python 3.12 .venv not found; run Install.bat".into()
+    }
+}
+
+/// Probes candidate worker directories and `runtime_dir` for a valid worker
+/// script and an isolated Python `.venv` (`<runtime_dir>/.venv` or `<worker_dir>/.venv`).
+pub fn probe_python_env_with(worker_dirs: &[PathBuf], runtime_dir: &Path) -> PythonEnvStatus {
+    let mut first_worker_with_script: Option<PathBuf> = None;
+    for wdir in worker_dirs {
+        if find_worker_script(wdir).is_none() {
             continue;
-        };
+        }
+        if first_worker_with_script.is_none() {
+            first_worker_with_script = Some(wdir.clone());
+        }
         if let Some(python_exe) =
-            find_python_in_venv(&runtime_dir).or_else(|| find_python_in_venv(&wdir))
+            find_python_in_venv(runtime_dir).or_else(|| find_python_in_venv(wdir))
         {
-            return Ok(WorkerLaunchSpec {
-                worker_dir: wdir,
+            return PythonEnvStatus::Ready {
+                python_exe,
+                worker_dir: wdir.clone(),
+            };
+        }
+    }
+    let has_worker = first_worker_with_script.is_some();
+    PythonEnvStatus::Missing {
+        worker_dir: first_worker_with_script,
+        reason: missing_env_reason(has_worker),
+    }
+}
+
+/// Live check for the isolated Python worker environment.
+pub fn probe_python_env() -> PythonEnvStatus {
+    let candidates = worker_candidates();
+    let runtime_dir = log::resolve_runtime_dir();
+    probe_python_env_with(&candidates, &runtime_dir)
+}
+
+pub fn locate_worker_launch() -> Result<WorkerLaunchSpec, String> {
+    let runtime_dir = log::resolve_runtime_dir();
+    let models_dir = log::resolve_models_dir();
+    let sessions_dir = log::resolve_sessions_dir();
+    let data_dir = log::app_data_dir();
+    let candidates = worker_candidates();
+
+    match probe_python_env_with(&candidates, &runtime_dir) {
+        PythonEnvStatus::Ready {
+            python_exe,
+            worker_dir,
+        } => {
+            let script_path =
+                find_worker_script(&worker_dir).ok_or_else(|| missing_env_reason(false))?;
+            Ok(WorkerLaunchSpec {
+                worker_dir,
                 python_exe,
                 script_path,
                 data_dir,
                 runtime_dir,
                 models_dir,
                 sessions_dir,
-            });
+            })
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        Err(
-            "YZ Sammie roto 2 worker or Python 3.12 venv not found; run scripts/install.sh --setup-worker"
-                .into(),
-        )
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(
-            "YZ Sammie roto 2 worker or Python 3.12 venv not found; run scripts/install.ps1 -SetupWorker"
-                .into(),
-        )
+        PythonEnvStatus::Missing { reason, .. } => Err(reason),
     }
 }
 
@@ -288,7 +340,7 @@ pub fn locate_worker_launch() -> Result<WorkerLaunchSpec, String> {
 // Lightweight HTTP/1.1 localhost client
 // ---------------------------------------------------------------------------
 
-fn busy_pulse(ms: u64) {
+pub fn busy_pulse(ms: u64) {
     if ms == 0 {
         return;
     }
@@ -992,5 +1044,67 @@ mod tests {
         assert_eq!(quote_win_arg("simple"), "simple");
         assert_eq!(quote_win_arg("a b"), "\"a b\"");
         assert_eq!(quote_win_arg(r#"a"b\"#), r#""a\"b\\""#);
+    }
+
+    #[test]
+    fn probe_python_env_checks_runtime_and_worker_venvs() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("yz_sr2_probe_env_{stamp}"));
+        let wdir = root.join("worker");
+        let rdir = root.join("runtime");
+        fs::create_dir_all(&wdir).unwrap();
+        fs::create_dir_all(&rdir).unwrap();
+
+        // Missing worker script & venv.
+        assert!(matches!(
+            probe_python_env_with(std::slice::from_ref(&wdir), &rdir),
+            PythonEnvStatus::Missing {
+                worker_dir: None,
+                ..
+            }
+        ));
+
+        // Worker script present, venv still missing.
+        #[cfg(windows)]
+        let script = wdir.join("start_worker.pyw");
+        #[cfg(not(windows))]
+        let script = wdir.join("start_worker.py");
+        fs::write(&script, "# stub").unwrap();
+        assert!(matches!(
+            probe_python_env_with(std::slice::from_ref(&wdir), &rdir),
+            PythonEnvStatus::Missing {
+                worker_dir: Some(_),
+                ..
+            }
+        ));
+
+        // Managed worker/.venv satisfies probe.
+        #[cfg(windows)]
+        let worker_py = wdir.join(".venv").join("Scripts").join("pythonw.exe");
+        #[cfg(not(windows))]
+        let worker_py = wdir.join(".venv").join("bin").join("python3");
+        fs::create_dir_all(worker_py.parent().unwrap()).unwrap();
+        fs::write(&worker_py, b"").unwrap();
+        match probe_python_env_with(std::slice::from_ref(&wdir), &rdir) {
+            PythonEnvStatus::Ready { python_exe, .. } => assert_eq!(python_exe, worker_py),
+            other => panic!("expected Ready from worker/.venv, got {other:?}"),
+        }
+
+        // runtime/.venv takes precedence over worker/.venv.
+        #[cfg(windows)]
+        let runtime_py = rdir.join(".venv").join("Scripts").join("pythonw.exe");
+        #[cfg(not(windows))]
+        let runtime_py = rdir.join(".venv").join("bin").join("python3");
+        fs::create_dir_all(runtime_py.parent().unwrap()).unwrap();
+        fs::write(&runtime_py, b"").unwrap();
+        match probe_python_env_with(&[wdir], &rdir) {
+            PythonEnvStatus::Ready { python_exe, .. } => assert_eq!(python_exe, runtime_py),
+            other => panic!("expected Ready from runtime/.venv, got {other:?}"),
+        }
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -19,7 +19,7 @@ pub const fn pack_ae_version(major: u32, minor: u32, bug: u32, stage: u32, build
     (major << 19) | (minor << 15) | (bug << 11) | (stage << 9) | build
 }
 
-pub const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 0, 3, 1);
+pub const EFFECT_VERSION: u32 = pack_ae_version(0, 1, 1, 3, 1);
 pub const SPEC_MAJOR: u16 = 13;
 pub const SPEC_MINOR: u16 = 0;
 
@@ -226,7 +226,7 @@ mod tests {
         );
         assert!(!props.contains_key(b"8664"));
 
-        assert_eq!(read_be32(&props[b"eVER"], 0), 0x0000_8601);
+        assert_eq!(read_be32(&props[b"eVER"], 0), 0x0000_8E01);
         assert_eq!(EFFECT_VERSION, crate::EFFECT_VERSION);
         assert_eq!(read_be16(&props[b"eSVR"], 0), 13);
         assert_eq!(read_be16(&props[b"eSVR"], 2), 0);
