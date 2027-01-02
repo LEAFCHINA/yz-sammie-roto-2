@@ -9,7 +9,7 @@
 - **种类 / Kind**：`登记：AE 插件（.aex、.plugin）/ Register an AE plug-in`（`ae-plugin`）
 - **分类 / Category**：`matte`（备选：`keying`，两者均在 `docs/plugins/market-kinds.md` 有效分类列表中）
 - **仓库地址 / Address of the repository**：`https://github.com/LEAFCHINA/yz-sammie-roto-2`
-- **版本号 / Version number**：`v0.1.0`
+- **版本号 / Version number**：`v0.1.1`
 - **许可证 / License**：`GPL-3.0`
 - **源码 / Source code**：`公开，在上面的仓库里 / Public, in the repository above`
 
@@ -45,12 +45,12 @@
 
 - **预览图**：![YZ Sammie roto 2 Preview](https://raw.githubusercontent.com/LEAFCHINA/yz-sammie-roto-2/main/docs/images/sammie_roto_2_preview.png)
 - **使用教程**：https://github.com/LEAFCHINA/yz-sammie-roto-2/blob/main/docs/USAGE_GUIDE.md
-- **Release 下载**：https://github.com/LEAFCHINA/yz-sammie-roto-2/releases/tag/v0.1.0
-  - `YZ-Sammie-Roto-2-v0.1.0-windows-x64.zip`（`775,856` 字节）-- SHA-256：`f2f3e991d1ceea0ae1efd6aac7011dd33c452b4ce421274713dfe03cb6ff40c5`
-  - `YZ-Sammie-Roto-2-v0.1.0-macos-arm64.zip`（`800,050` 字节）-- SHA-256：`b450431100aba53a66380dbc4e77d70ca81fdd1cb9adf3a1651023f868711e61`
+- **Release 下载**：https://github.com/LEAFCHINA/yz-sammie-roto-2/releases/tag/v0.1.1
+  - `YZ-Sammie-Roto-2-v0.1.1-windows-x64.zip`（`787,899` 字节）-- SHA-256：`bbf78cdb350c9f85e1ef2aac7acddbee1b395de3c6d2e92c5721947224bf4b03`
+  - `YZ-Sammie-Roto-2-v0.1.1-macos-arm64.zip`（`812,291` 字节）-- SHA-256：`490283e6afee1e4961df5dd432fe203c3c3cc8b422117e91fa4d5ccc45151ff0`
 - **验证状态**：
-  - Windows x64：已通过 `cargo clippy -D warnings`、`cargo test --lib`、`pytest`、二进制 ASCII/UTF-16LE 零泄露扫描、RTX 5090 D 实测 `EfficientTAM` GPU 追踪，以及 BAE `0.2.14` / `0.2.15` / `0.2.16`（ABI 与 **`0.2.17`** 一致）的 `bae-aex-runner` 冒烟验证（`describe` / `try --discover` 零缺失宿主函数 / `try --frames 1280x720x5`）。
-  - macOS arm64：已通过 GitHub Actions `macos-15` CI 运行 [`53143937545`](https://github.com/LEAFCHINA/yz-sammie-roto-2/actions/runs/53143937545)（`codesign --verify --deep --strict`、官方 `BAE-0.2.17-aarch64-macos.dmg` `bae-aex-runner` 零缺失宿主函数验证、`pytest` 15/15 通过；实体 Apple Silicon MPS GPU 推理尚未真机实测）。
+  - Windows x64：已通过 `cargo clippy -D warnings`、`cargo test --lib`（`30 passed`）、`pytest`（`15 passed`）、二进制 ASCII/UTF-16LE 零泄露扫描、隔离端到端「解压 -> 托管安装 -> 删解压目录 -> 运行守护进程 -> 安全卸载保留模型」验证、中英文缺失环境/帮助弹窗实图验收、RTX 5090 D 实测 `EfficientTAM` GPU 追踪，以及 BAE `0.2.14` / `0.2.15` / `0.2.16`（ABI 与 **`0.2.17`** 一致）的 `bae-aex-runner` 冒烟验证（含空目录 `CI=true` 不挂起与零缺失宿主函数）。
+  - macOS arm64：已通过 GitHub Actions `macos-15` CI 运行 [`53242941577`](https://github.com/LEAFCHINA/yz-sammie-roto-2/actions/runs/53242941577)（`1m03s`，Rust `29 passed`、`CR=0` + `0755`、`codesign --verify --deep --strict`、官方 `BAE-0.2.17-aarch64-macos.dmg` `bae-aex-runner` 零缺失宿主函数与空目录无挂起验证、`pytest` `15 passed in 8.89s`、托管安装/删解压/卸载保留模型冒烟通过；实体 Apple Silicon MPS GPU 推理尚未真机实测）。
 - **开源与上游致谢**：
   - 本项目代码采用 **GPL-3.0** 许可，零 Adobe SDK 头文件、零 Node.js、零 CEP/CEF、零外网 CDN。
   - 核心推理引擎基于用户按需下载的固定上游版本 `Zarxrax/Sammie-Roto-2 v2.5.1`（GPL-3.0，SHA-256 校验，仓库与发布包均不捆绑上游源码）。
@@ -64,8 +64,8 @@
 
 ## 提交前人工核对清单
 
-1. 已备妥并核验 `v0.1.0` Release 资产（Windows zip SHA-256 `f2f3e991d1ceea0ae1efd6aac7011dd33c452b4ce421274713dfe03cb6ff40c5`，macOS zip SHA-256 `b450431100aba53a66380dbc4e77d70ca81fdd1cb9adf3a1651023f868711e61`）。
+1. 已备妥并核验 `v0.1.1` Release 资产（Windows zip SHA-256 `bbf78cdb350c9f85e1ef2aac7acddbee1b395de3c6d2e92c5721947224bf4b03`，macOS zip SHA-256 `490283e6afee1e4961df5dd432fe203c3c3cc8b422117e91fa4d5ccc45151ff0`）。
 2. 已备妥 `docs/images/sammie_roto_2_preview.png`（206 KB，实测 `CUDA · RTX 5090 D` `EfficientTAM` 分割效果，已核对无本机用户名或路径）；推送到 `main` 分支后确认上述 `raw.githubusercontent.com` 图片链接可正常加载。
-3. 已填入 GitHub Actions `macos-15` 验证通过的运行链接 `https://github.com/LEAFCHINA/yz-sammie-roto-2/actions/runs/53143937545`。
+3. 已填入 GitHub Actions `macos-15` 验证通过的运行链接 `https://github.com/LEAFCHINA/yz-sammie-roto-2/actions/runs/53242941577`。
 4. 确认提交的 Release 包内不含 `.venv`、`runtime`、`models`、`sessions`、`*.pt`/`*.pth`/`*.safetensors`/`*.onnx`/`*.log`。
 5. 若后续调整主分类（例如从 `matte` 改为 `keying`），同步更新本草稿与 Issue。
